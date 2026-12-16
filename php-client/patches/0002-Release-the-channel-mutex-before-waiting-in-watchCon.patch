@@ -1,0 +1,41 @@
+From 35e501c9b150106f3c157737e3bb2d80bc64841e Mon Sep 17 00:00:00 2001
+From: Robin Pokorny <robinpokorny344@gmail.com>
+Date: Wed, 4 Nov 2026 16:21:13 +0100
+Subject: [PATCH 2/4] Release the channel mutex before waiting in
+ watchConnectivityState()
+
+watchConnectivityState() held the channel wrapper's mutex for the whole
+wait, which lasts until the state changes or the deadline passes. In a
+ZTS build other threads lock the same mutex to construct or call on the
+same persistent channel, so they waited for the watch too.
+
+The Channel object's own reference keeps the wrapper alive during the
+wait, so the mutex is released once the watch is registered.
+
+(cherry picked from PR grpc/grpc#43858)
+---
+ src/php/ext/grpc/channel.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/php/ext/grpc/channel.c b/src/php/ext/grpc/channel.c
+index 661c0bcc4f..c845700822 100644
+--- a/src/php/ext/grpc/channel.c
++++ b/src/php/ext/grpc/channel.c
+@@ -560,10 +560,13 @@ PHP_METHOD(Channel, watchConnectivityState) {
+                                         (grpc_connectivity_state)last_state,
+                                         deadline->wrapped, completion_queue,
+                                         NULL);
++  // The wait lasts up to the deadline, and other threads of a ZTS process lock
++  // the same mutex to use this persistent channel. This object's reference
++  // keeps the channel alive without it.
++  gpr_mu_unlock(&channel->wrapper->mu);
+   grpc_event event =
+       grpc_completion_queue_pluck(completion_queue, NULL,
+                                   gpr_inf_future(GPR_CLOCK_REALTIME), NULL);
+-  gpr_mu_unlock(&channel->wrapper->mu);
+   RETURN_BOOL(event.success);
+ }
+ 
+-- 
+2.53.0
+

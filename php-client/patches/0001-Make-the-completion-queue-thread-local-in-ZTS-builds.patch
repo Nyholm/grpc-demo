@@ -1,0 +1,55 @@
+From 06b3847f41f387e4ff97a166399bd2527b231ba9 Mon Sep 17 00:00:00 2001
+From: Robin Pokorny <robinpokorny344@gmail.com>
+Date: Wed, 4 Nov 2026 16:21:45 +0100
+Subject: [PATCH 1/4] Make the completion queue thread-local in ZTS builds
+
+RINIT creates a completion queue for each thread, guarded by the
+per-thread GRPC_G(initialized) flag, but stores it in a plain C global.
+In a ZTS build every thread then plucks the queue the last thread
+created. Core allows six concurrent pluckers per queue, so with a
+seventh concurrent call startBatch() returns before its batch completes
+and core later writes the final status into a dead stack frame. A call
+created before another thread starts is plucked on the new queue and
+never returns.
+
+ZEND_EXT_TLS gives each thread its own queue and expands to nothing in
+NTS builds.
+
+(cherry picked from PR grpc/grpc#43856)
+---
+ src/php/ext/grpc/completion_queue.c | 2 +-
+ src/php/ext/grpc/completion_queue.h | 5 +++--
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/src/php/ext/grpc/completion_queue.c b/src/php/ext/grpc/completion_queue.c
+index e7a2fa6d2a..e38bff579c 100644
+--- a/src/php/ext/grpc/completion_queue.c
++++ b/src/php/ext/grpc/completion_queue.c
+@@ -18,7 +18,7 @@
+ 
+ #include "completion_queue.h"
+ 
+-grpc_completion_queue *completion_queue;
++ZEND_EXT_TLS grpc_completion_queue *completion_queue;
+ 
+ void grpc_php_init_completion_queue(TSRMLS_D) {
+   completion_queue = grpc_completion_queue_create_for_pluck(NULL);
+diff --git a/src/php/ext/grpc/completion_queue.h b/src/php/ext/grpc/completion_queue.h
+index 4d6b63c744..a0836bf689 100644
+--- a/src/php/ext/grpc/completion_queue.h
++++ b/src/php/ext/grpc/completion_queue.h
+@@ -27,8 +27,9 @@
+ #define TSRMLS_D
+ #endif
+ 
+-/* The global completion queue for all operations */
+-extern grpc_completion_queue *completion_queue;
++/* The completion queue for all operations of the current thread. gRPC core lets
++ * at most six threads pluck one queue at once, so threads must not share it. */
++extern ZEND_EXT_TLS grpc_completion_queue *completion_queue;
+ 
+ /* Initializes the completion queue */
+ void grpc_php_init_completion_queue(TSRMLS_D);
+-- 
+2.53.0
+

@@ -1,0 +1,36 @@
+From 0a153b3864b76dd29170f55c74f272b93a217748 Mon Sep 17 00:00:00 2001
+From: Aslam Ansari <aslamansari@google.com>
+Date: Thu, 10 Dec 2026 09:35:09 +0000
+Subject: [PATCH] Link grpc.so with -Wl,-z,nodelete on ELF platforms to fix
+ exit segfault
+
+Prevent dlclose() from unmapping grpc.so during PHP module shutdown while detached EventEngine, lifeguard, and async grpc_shutdown threads are still finishing teardown.
+
+Fixes https://github.com/grpc/grpc/issues/44014
+
+(cherry picked from PR grpc/grpc#44220)
+---
+ config.m4 | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/config.m4 b/config.m4
+index 4c98d32ec1..621e3b05dc 100644
+--- a/config.m4
++++ b/config.m4
+@@ -37,6 +37,13 @@ if test "$PHP_GRPC" != "no"; then
+       PHP_ADD_LIBRARY(stdc++,1,GRPC_SHARED_LIBADD)
+       PHP_ADD_LIBRARY(rt,,GRPC_SHARED_LIBADD)
+       PHP_ADD_LIBRARY(rt)
++      dnl Prevent dlclose() from unmapping grpc.so while detached EventEngine
++      dnl threads are still shutting down (https://github.com/grpc/grpc/issues/44014).
++      case $host in
++        *linux*|*freebsd*|*netbsd*|*openbsd*|*solaris*)
++          GRPC_SHARED_LIBADD="-Wl,-z,nodelete $GRPC_SHARED_LIBADD"
++          ;;
++      esac
+       ;;
+   esac
+ 
+-- 
+2.53.0
+
