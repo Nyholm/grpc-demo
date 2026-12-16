@@ -23,12 +23,18 @@ func main() {
 	if addr == "" {
 		addr = "go-server:50051"
 	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithDefaultCallOptions(grpc.WaitForReady(true)))
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
 	c := tasksv1.NewTaskServiceClient(conn)
+	if os.Getenv("PARALLEL_ONLY") == "1" {
+		if !checkParallel(c) {
+			os.Exit(1)
+		}
+		return
+	}
 	sequence := 0
 	newContext := func() (context.Context, context.CancelFunc) {
 		sequence++
@@ -75,12 +81,16 @@ func main() {
 	completed, err := c.CompleteTask(ctx, &tasksv1.CompleteTaskRequest{Id: id})
 	cancel()
 	check("complete", err == nil && completed.GetTask().GetStatus() == tasksv1.TaskStatus_TASK_STATUS_COMPLETED)
-	ctx, cancel = newContext()
+	ctx, cancel = labeledContext("worker-nonfatal")
 	_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{})
 	cancel()
 	badDetails := status.Convert(err).Details()
 	_, badOK := firstDetail[*errdetails.BadRequest](badDetails)
 	check("empty title and BadRequest", status.Code(err) == codes.InvalidArgument && badOK)
+	ctx, cancel = labeledContext("worker-after-nonfatal")
+	_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: id})
+	cancel()
+	check("after nonfatal", err == nil)
 	ctx, cancel = newContext()
 	_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: "missing"})
 	cancel()
@@ -117,23 +127,83 @@ func main() {
 	}
 	cancel()
 	if os.Getenv("SKIP_HEALTH") == "1" {
-		ctx, cancel = newContext()
+		ctx, cancel = labeledContext("worker-poison")
 		_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "__poison__"})
 		cancel()
 		check("unexpected error is masked", status.Code(err) == codes.Internal && status.Convert(err).Message() == "Internal error.")
-		ctx, cancel = newContext()
+		ctx, cancel = labeledContext("worker-recovered")
 		_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: id})
 		cancel()
 		check("worker recovers", err == nil)
 		ctx, cancel = newContext()
 		var response []byte
-		err = conn.Invoke(ctx, tasksv1.TaskService_CreateTask_FullMethodName, []byte{0x0a, 0x05, 0xff}, &response, grpc.ForceCodec(rawCodec{}))
+		err = conn.Invoke(ctx, tasksv1.TaskService_CreateTask_FullMethodName, []byte{0x0a, 0x01, 0x61, 0xff}, &response, grpc.ForceCodec(rawCodec{}))
 		cancel()
 		check("corrupt body is masked", status.Code(err) == codes.Internal && status.Convert(err).Message() == "Internal error.")
 	}
 	if failed {
 		os.Exit(1)
 	}
+}
+
+func labeledContext(label string) (context.Context, context.CancelFunc) {
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("authorization", "Bearer demo", "idempotency", fmt.Sprintf("%s-%d", label, time.Now().UnixNano()), "x-correlation-id", label))
+	return context.WithTimeout(ctx, 15*time.Second)
+}
+
+func checkParallel(c tasksv1.TaskServiceClient) bool {
+	ctx, cancel := labeledContext("parallel-before")
+	before, err := c.ListTasks(ctx, &tasksv1.ListTasksRequest{})
+	cancel()
+	if err != nil {
+		fmt.Println("FAIL parallel baseline:", err)
+		return false
+	}
+	existing := make(map[string]bool, len(before.GetTasks()))
+	for _, task := range before.GetTasks() {
+		existing[task.GetId()] = true
+	}
+	const count = 20
+	type result struct {
+		id  string
+		err error
+	}
+	results := make(chan result, count)
+	run := time.Now().UnixNano()
+	for i := 0; i < count; i++ {
+		go func(i int) {
+			label := fmt.Sprintf("parallel-%d-%d", run, i)
+			ctx, cancel := labeledContext(label)
+			defer cancel()
+			created, err := c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: label})
+			results <- result{created.GetTask().GetId(), err}
+		}(i)
+	}
+	ids := make(map[string]bool, count)
+	for i := 0; i < count; i++ {
+		result := <-results
+		if result.err != nil || result.id == "" || ids[result.id] || existing[result.id] {
+			fmt.Println("FAIL parallel create:", result.err, result.id)
+			return false
+		}
+		ids[result.id] = true
+	}
+	ctx, cancel = labeledContext("parallel-after")
+	after, err := c.ListTasks(ctx, &tasksv1.ListTasksRequest{})
+	cancel()
+	if err != nil || len(after.GetTasks()) != len(before.GetTasks())+count {
+		fmt.Printf("FAIL parallel count: before=%d after=%d err=%v\n", len(before.GetTasks()), len(after.GetTasks()), err)
+		return false
+	}
+	for _, task := range after.GetTasks() {
+		delete(ids, task.GetId())
+	}
+	if len(ids) != 0 {
+		fmt.Printf("FAIL parallel list missing %d created tasks\n", len(ids))
+		return false
+	}
+	fmt.Printf("PASS parallel create and count (%d)\n", count)
+	return true
 }
 
 type rawCodec struct{}

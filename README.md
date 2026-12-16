@@ -1,6 +1,6 @@
 # gRPC client demo
 
-An in-memory Go reference server and a FrankenPHP worker using the official PHP gRPC extension. This is a local demo without TLS or authentication. The server loses its tasks on restart.
+An in-memory Go reference server, a PHP gRPC server, and a FrankenPHP HTTP client using the official PHP gRPC extension. This is a local demo without TLS. The Go server loses its tasks on restart.
 
 Requires Docker Compose, just, curl and jq.
 
@@ -10,6 +10,8 @@ just run
 just smoke
 just stress
 ```
+
+Use `GRPC_PATCHED=1 just install` to build the patched client before running `just matrix`.
 
 To bump image pins, edit their version tags and run `just update` to pull and rebuild them.
 Bumping a pinned dependency also needs `composer update` or `go mod tidy`.
@@ -26,3 +28,18 @@ It exits non-zero if any cell fails; the stock image is expected to fail at 8 an
 Run `just patched-install`, `just patched-run` and `just patched-stress` to build and test the patched extension. To return to stock, run `just install` and `just run`.
 
 The 1.86.1 PECL source applies these unmerged upstream patches in order: [#43856](https://github.com/grpc/grpc/pull/43856) thread-local completion queue, [#43858](https://github.com/grpc/grpc/pull/43858) channel watch lock, [#43859](https://github.com/grpc/grpc/pull/43859) root certificate lock, [#43860](https://github.com/grpc/grpc/pull/43860) persistent channel lock, and the root `config.m4` part of [#44220](https://github.com/grpc/grpc/pull/44220) for shutdown. The `php-zts-1.86.1` fork branch holds the upstream patches on fork master, not on the 1.86.1 tag.
+
+Twenty cold starts per image at four workers had 4 stock startup crashes and 0 patched crashes. This is not a load test.
+
+## PHP gRPC server
+
+`php-server/` builds the raw FrankenPHP gRPC fork, generates the protobuf messages and RoadRunner service interface, and dispatches calls through `ServiceWrapper` and `Invoker`. PHP 8.5 uses protobuf C extension 5.34.2. SQLite uses WAL and the `php-server-data` volume to share tasks and idempotency responses across workers.
+
+`just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement, and runs 20 concurrent creates across four PHP workers. It keeps the SQLite volume. The HTTP API uses `Idempotency` and `X-Correlation-Id` headers when provided and otherwise generates an idempotency key and uses `demo` as the correlation id. `X-Demo-Authorization` defaults to `Bearer demo`; an empty value tests missing authorization. The gRPC contract requires `authorization: Bearer demo` for create and complete, and a nonempty `idempotency` value for create. Reusing a key returns its stored response.
+
+Gaps:
+
+- The module has no health service or reflection in raw mode.
+- The module cannot return response headers or trailers, or bound the runtime of a PHP call.
+- The app uses an autowired container, not a Symfony kernel with per-request reset.
+- All `UNAVAILABLE` exceptions are masked and recycle the worker because intentional and unexpected cases are not distinguished.
