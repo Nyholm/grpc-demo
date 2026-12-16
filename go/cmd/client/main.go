@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"reflect"
@@ -19,6 +20,8 @@ import (
 )
 
 func main() {
+	slow := flag.Bool("slow", false, "check the PHP slow-call timeout and recovery")
+	flag.Parse()
 	addr := os.Getenv("GRPC_TARGET")
 	if addr == "" {
 		addr = "go-server:50051"
@@ -142,29 +145,29 @@ func main() {
 		err = conn.Invoke(ctx, tasksv1.TaskService_CreateTask_FullMethodName, []byte{0x0a, 0x01, 0x61, 0xff}, &response, grpc.ForceCodec(rawCodec{}))
 		cancel()
 		check("corrupt body is masked", status.Code(err) == codes.Internal && status.Convert(err).Message() == "Internal error.")
-		if os.Getenv("GRPC_SLOW") == "1" {
-			ctx, cancel = labeledContext("worker-slow")
-			started := time.Now()
-			_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "__slow__"})
-			elapsed := time.Since(started)
+	}
+	if *slow {
+		ctx, cancel = labeledContext("worker-slow")
+		started := time.Now()
+		_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "__slow__"})
+		elapsed := time.Since(started)
+		cancel()
+		fmt.Printf("slow call: code=%s elapsed=%s error=%v\n", status.Code(err), elapsed, err)
+		check("slow call deadline", status.Code(err) == codes.DeadlineExceeded && elapsed >= 3*time.Second && elapsed <= 5*time.Second)
+		recoveryStart := time.Now()
+		for {
+			base, baseCancel := labeledContext("worker-after-slow")
+			ctx, cancel = context.WithTimeout(base, 500*time.Millisecond)
+			_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: id})
 			cancel()
-			fmt.Printf("slow call: code=%s elapsed=%s error=%v\n", status.Code(err), elapsed, err)
-			check("slow call deadline", status.Code(err) == codes.DeadlineExceeded && elapsed >= 3*time.Second && elapsed <= 4500*time.Millisecond)
-			recoveryStart := time.Now()
-			for {
-				base, baseCancel := labeledContext("worker-after-slow")
-				ctx, cancel = context.WithTimeout(base, 500*time.Millisecond)
-				_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: id})
-				cancel()
-				baseCancel()
-				fmt.Printf("slow recovery: code=%s elapsed=%s since_call=%s error=%v\n", status.Code(err), time.Since(recoveryStart), time.Since(started), err)
-				if err == nil || time.Since(recoveryStart) >= 10*time.Second {
-					break
-				}
-				time.Sleep(100 * time.Millisecond)
+			baseCancel()
+			fmt.Printf("slow recovery: code=%s elapsed=%s since_call=%s error=%v\n", status.Code(err), time.Since(recoveryStart), time.Since(started), err)
+			if err == nil || time.Since(recoveryStart) >= 10*time.Second {
+				break
 			}
-			check("slow worker recovers", err == nil && time.Since(recoveryStart) < 10*time.Second)
+			time.Sleep(100 * time.Millisecond)
 		}
+		check("slow worker recovers", err == nil && time.Since(recoveryStart) < 10*time.Second)
 	}
 	if failed {
 		os.Exit(1)

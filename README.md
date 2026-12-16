@@ -35,7 +35,7 @@ Twenty cold starts per image at four workers had 4 stock startup crashes and 0 p
 
 `php-server/` builds the raw FrankenPHP gRPC fork, generates the protobuf messages and RoadRunner service interface, and dispatches calls through `ServiceWrapper` and `Invoker`. PHP 8.5 uses protobuf C extension 5.34.2. SQLite uses WAL and the `php-server-data` volume to share tasks and idempotency responses across workers.
 
-`just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement, and runs 20 concurrent creates across four PHP workers. It keeps the SQLite volume. The HTTP API uses `Idempotency` and `X-Correlation-Id` headers when provided and otherwise generates an idempotency key and uses `demo` as the correlation id. Create requires a nonempty `idempotency` value. Reusing a key with the same decoded request returns its stored response, while a different request is rejected. PHP prunes keys older than 24 hours on worker start. The Go server keeps at most 10,000 keys.
+`just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement and slow-call recovery, and runs 20 concurrent creates across four PHP workers. It keeps the SQLite volume. The HTTP API uses `Idempotency` and `X-Correlation-Id` headers when provided and otherwise generates an idempotency key and uses `demo` as the correlation id. Create requires a nonempty `idempotency` value. Reusing a key with the same decoded request returns its stored response, while a different request is rejected. PHP prunes keys older than 24 hours on worker start. The Go server keeps at most 10,000 keys.
 
 Legacy demo idempotency records are discarded on upgrade. An old key can execute again.
 
@@ -48,4 +48,4 @@ Gaps:
 - Cross-language idempotency equivalence for unknown protobuf fields is not exhaustively tested.
 - go.mod still marks errdetails as indirect; run go mod tidy in a follow-up.
 
-`max_call_duration` bounds the call while PHP's `max_execution_time` bounds the worker's execution. The worker stays busy until PHP returns or its limit fires. Killing a worker per call would require a FrankenPHP change, which is not included.
+See the [module README](https://github.com/Nyholm/frankenphp-grpc/blob/ba38e9fdaf9bc4e34eb5a6fc7237961d7b3d318b/README.md#raw-protobuf-spike) for call and worker limits.

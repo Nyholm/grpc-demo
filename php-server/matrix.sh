@@ -26,7 +26,7 @@ run_http() {
 
 GRPC_POISON=1 GRPC_SLOW=1 GRPC_WORKERS=1 timeout 60s docker compose up -d --no-deps --force-recreate go-server php-server
 run_cell go-go timeout 120s docker compose run --rm --no-deps --entrypoint client go-server
-run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e SKIP_HEALTH=1 -e GRPC_SLOW=1 --entrypoint client go-server
+run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e SKIP_HEALTH=1 --entrypoint client go-server -slow
 
 container=$(docker compose ps -q php-server)
 docker logs --since "$started" "$container" >"$results/worker-logs" 2>&1

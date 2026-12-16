@@ -1,5 +1,6 @@
 {
 	frankenphp {
+		# Real-time Zend Max Execution Timers must be enabled; keep this slightly above max_call_duration.
 		php_ini max_execution_time 4
 	}
 	grpc {
