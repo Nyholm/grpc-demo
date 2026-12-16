@@ -8,6 +8,14 @@ services:
       interval: 2s
       timeout: 1s
       retries: 10
+  php-server:
+    build:
+      context: .
+      dockerfile: php-server/Dockerfile
+    environment:
+      GRPC_WORKERS: ${GRPC_WORKERS:-4}
+    volumes:
+      - php-server-data:/data
   php-client:
     build:
       context: .
@@ -16,10 +24,13 @@ services:
         GRPC_PATCHED: ${GRPC_PATCHED:-0}
     environment:
       GRPC_CLIENT: ${GRPC_CLIENT:-ext}
-      GRPC_TARGET: go-server:50051
+      GRPC_TARGET: ${GRPC_TARGET:-go-server:50051}
       WORKERS: ${WORKERS:-1}
     ports:
       - "127.0.0.1:8087:80"
     depends_on:
       go-server:
         condition: service_healthy
+
+volumes:
+  php-server-data:

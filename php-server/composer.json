@@ -1,0 +1,19 @@
+{
+    "name": "nyholm/grpc-demo-server",
+    "type": "project",
+    "require": {
+        "php": "^8.5",
+        "ext-pdo": "*",
+        "ext-pdo_sqlite": "*",
+        "google/common-protos": "^4.6",
+        "google/protobuf": "^4.33",
+        "spiral/roadrunner-grpc": "^3.5",
+        "symfony/dependency-injection": "^7.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "Demo\\Tasks\\V1\\": "gen/Demo/Tasks/V1/",
+            "GPBMetadata\\": "gen/GPBMetadata/"
+        }
+    }
+}

@@ -1,0 +1,9 @@
+{
+	frankenphp
+	grpc {
+		address :50051
+		worker /app/worker.php
+		raw
+		min_threads {$GRPC_WORKERS:4}
+	}
+}

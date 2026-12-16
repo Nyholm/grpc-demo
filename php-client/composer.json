@@ -5,6 +5,7 @@
         "php": "^8.5",
         "ext-bcmath": "*",
         "ext-grpc": "^1.86",
+        "google/common-protos": "^4.6",
         "google/protobuf": "^4.29",
         "grpc/grpc": "^1.69"
     },

@@ -9,8 +9,9 @@ interface TaskClient
     public function call(string $method, Message $request): Message;
 }
 
-final class InvalidTask extends RuntimeException {}
-final class TaskNotFound extends RuntimeException {}
-final class TaskAlreadyCompleted extends RuntimeException {}
-final class GrpcFailure extends RuntimeException {}
+class GrpcError extends RuntimeException { public array $details = []; }
+final class InvalidTask extends GrpcError {}
+final class TaskNotFound extends GrpcError {}
+final class TaskAlreadyCompleted extends GrpcError {}
+final class GrpcFailure extends GrpcError {}
 final class NotImplemented extends RuntimeException {}

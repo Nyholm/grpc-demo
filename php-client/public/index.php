@@ -62,10 +62,11 @@ $handler = static function () use ($client): void {
             $e instanceof TaskNotFound => 404,
             $e instanceof TaskAlreadyCompleted => 409,
             $e instanceof NotImplemented => 501,
+            $e instanceof GrpcFailure && $e->getCode() === 16 => 401,
             $e instanceof GrpcFailure => 502,
             default => 500,
         });
-        echo json_encode(['error' => $e->getMessage()], JSON_THROW_ON_ERROR);
+        echo json_encode(['error' => $e->getMessage(), 'grpc_code' => $e instanceof GrpcError ? $e->getCode() : 0, 'details' => $e instanceof GrpcError ? $e->details : []], JSON_THROW_ON_ERROR);
     }
 };
 
