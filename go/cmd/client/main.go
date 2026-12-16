@@ -38,7 +38,7 @@ func main() {
 	sequence := 0
 	newContext := func() (context.Context, context.CancelFunc) {
 		sequence++
-		ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("authorization", "Bearer demo", "idempotency", fmt.Sprintf("%d-%d", time.Now().UnixNano(), sequence), "x-correlation-id", "demo"))
+		ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("idempotency", fmt.Sprintf("%d-%d", time.Now().UnixNano(), sequence), "x-correlation-id", "demo"))
 		return context.WithTimeout(ctx, 15*time.Second)
 	}
 	failed := false
@@ -104,19 +104,11 @@ func main() {
 	_, preconditionOK := firstDetail[*errdetails.PreconditionFailure](preconditionDetails)
 	check("already completed and PreconditionFailure", status.Code(err) == codes.FailedPrecondition && preconditionOK)
 	ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
-	_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "missing auth"})
-	cancel()
-	check("missing authorization", status.Code(err) == codes.Unauthenticated)
-	ctx, cancel = context.WithTimeout(metadata.NewOutgoingContext(context.Background(), metadata.Pairs("authorization", "Bearer demo")), 15*time.Second)
 	_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "missing key"})
 	cancel()
 	check("missing idempotency", status.Code(err) == codes.InvalidArgument)
-	ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
-	_, err = c.CompleteTask(ctx, &tasksv1.CompleteTaskRequest{Id: id})
-	cancel()
-	check("complete without authorization", status.Code(err) == codes.Unauthenticated)
 	key := fmt.Sprintf("replay-%d", time.Now().UnixNano())
-	ctx, cancel = context.WithTimeout(metadata.NewOutgoingContext(context.Background(), metadata.Pairs("authorization", "Bearer demo", "idempotency", key)), 15*time.Second)
+	ctx, cancel = context.WithTimeout(metadata.NewOutgoingContext(context.Background(), metadata.Pairs("idempotency", key)), 15*time.Second)
 	first, err := c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "replay"})
 	if err == nil {
 		var replay *tasksv1.CreateTaskResponse
@@ -125,6 +117,16 @@ func main() {
 	} else {
 		check("idempotency replay", false)
 	}
+	_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "different"})
+	check("idempotency mismatch", status.Code(err) == codes.InvalidArgument && status.Convert(err).Message() == "Idempotency key reused with a different request.")
+	cancel()
+	ctx, cancel = labeledContext("wire-replay")
+	var wireFirst, wireReplay, wireDifferent []byte
+	wireErr := conn.Invoke(ctx, tasksv1.TaskService_CreateTask_FullMethodName, []byte{0x0a, 0x01, 0x61}, &wireFirst, grpc.ForceCodec(rawCodec{}))
+	wireReplayErr := conn.Invoke(ctx, tasksv1.TaskService_CreateTask_FullMethodName, []byte{0x0a, 0x01, 0x61, 0x12, 0x00}, &wireReplay, grpc.ForceCodec(rawCodec{}))
+	check("wire equivalent", wireErr == nil && wireReplayErr == nil && len(wireFirst) > 0 && bytes.Equal(wireFirst, wireReplay))
+	wireDifferentErr := conn.Invoke(ctx, tasksv1.TaskService_CreateTask_FullMethodName, []byte{0x0a, 0x01, 0x62}, &wireDifferent, grpc.ForceCodec(rawCodec{}))
+	check("wire different", status.Code(wireDifferentErr) == codes.InvalidArgument && status.Convert(wireDifferentErr).Message() == "Idempotency key reused with a different request.")
 	cancel()
 	if os.Getenv("SKIP_HEALTH") == "1" {
 		ctx, cancel = labeledContext("worker-poison")
@@ -147,12 +149,19 @@ func main() {
 }
 
 func labeledContext(label string) (context.Context, context.CancelFunc) {
-	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("authorization", "Bearer demo", "idempotency", fmt.Sprintf("%s-%d", label, time.Now().UnixNano()), "x-correlation-id", label))
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("idempotency", fmt.Sprintf("%s-%d", label, time.Now().UnixNano()), "x-correlation-id", label))
 	return context.WithTimeout(ctx, 15*time.Second)
 }
 
 func checkParallel(c tasksv1.TaskServiceClient) bool {
-	ctx, cancel := labeledContext("parallel-before")
+	ctx, cancel := labeledContext("poison-disabled")
+	_, err := c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "__poison__"})
+	cancel()
+	if err != nil {
+		fmt.Println("FAIL poison disabled:", err)
+		return false
+	}
+	ctx, cancel = labeledContext("parallel-before")
 	before, err := c.ListTasks(ctx, &tasksv1.ListTasksRequest{})
 	cancel()
 	if err != nil {

@@ -14,6 +14,7 @@ services:
       dockerfile: php-server/Dockerfile
     environment:
       GRPC_WORKERS: ${GRPC_WORKERS:-4}
+      GRPC_POISON: ${GRPC_POISON:-0}
     volumes:
       - php-server-data:/data
   php-client:

@@ -62,7 +62,6 @@ $handler = static function () use ($client): void {
             $e instanceof TaskNotFound => 404,
             $e instanceof TaskAlreadyCompleted => 409,
             $e instanceof NotImplemented => 501,
-            $e instanceof GrpcFailure && $e->getCode() === 16 => 401,
             $e instanceof GrpcFailure => 502,
             default => 500,
         });

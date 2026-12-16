@@ -4,6 +4,7 @@ set -eu
 results=$(mktemp -d)
 trap 'rm -rf "$results"' EXIT
 failed=0
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 run_cell() {
     name=$1
@@ -23,12 +24,12 @@ run_http() {
     timeout 120s sh php-client/smoke.sh
 }
 
-GRPC_WORKERS=1 timeout 60s docker compose up -d --no-deps --force-recreate go-server php-server
+GRPC_POISON=1 GRPC_WORKERS=1 timeout 60s docker compose up -d --no-deps --force-recreate go-server php-server
 run_cell go-go timeout 120s docker compose run --rm --no-deps --entrypoint client go-server
 run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e SKIP_HEALTH=1 --entrypoint client go-server
 
 container=$(docker compose ps -q php-server)
-docker logs "$container" >"$results/worker-logs" 2>&1
+docker logs --since "$started" "$container" >"$results/worker-logs" 2>&1
 worker_id() {
     jq -Rr --arg label "$1" 'fromjson? | select(.logger == "frankenphp") | .msg | fromjson? | select(.correlation_id == $label) | .worker_id // empty' "$results/worker-logs" | tail -1
 }
@@ -45,6 +46,30 @@ fi
 
 run_cell php-go run_http go-server
 run_cell php-php run_http php-server
+run_cell pdo timeout 20s docker compose exec -T php-server php -r '
+require "/app/vendor/autoload.php";
+require "/app/src.php";
+$file = tempnam(sys_get_temp_dir(), "grpc-pdo-");
+register_shutdown_function(static fn () => unlink($file));
+$db = new PDO("sqlite:".$file);
+$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$db->exec("PRAGMA busy_timeout = 0");
+$db->exec("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, body BLOB NOT NULL)");
+$db->exec("CREATE TABLE idempotency (key TEXT PRIMARY KEY, request_hash TEXT NOT NULL, created_at INTEGER NOT NULL, body BLOB NOT NULL)");
+$lock = new PDO("sqlite:".$file);
+$lock->exec("BEGIN IMMEDIATE");
+$adapter = new GrpcAdapter($db);
+$restart = false;
+$request = ["method" => "/demo.tasks.v1.TaskService/CreateTask", "metadata" => ["idempotency" => ["pdo-test"], "x-correlation-id" => ["pdo-test"]], "body" => (new Demo\Tasks\V1\CreateTaskRequest(["title" => "pdo-test"]))->serializeToString()];
+$result = $adapter->handle($request, $restart);
+if ($restart || ($result["error"]["code"] ?? null) !== 14 || ($result["error"]["message"] ?? null) !== "Service temporarily unavailable.") { exit(1); }
+$lock->exec("ROLLBACK");
+if (!isset($adapter->handle($request, $restart)["body"]) || $restart) { exit(1); }
+'
+if ! grep -Fq 'database is locked' "$results/pdo"; then
+    printf 'PDO locked positive control FAIL\n'
+    failed=1
+fi
 
 printf '\n%-38s %-8s %-8s %-8s %-8s\n' scenario Go/Go Go/PHP PHP/Go PHP/PHP
 while IFS= read -r scenario; do
@@ -68,11 +93,23 @@ complete
 empty title and BadRequest
 unknown id and ErrorInfo
 already completed and PreconditionFailure
-missing authorization
 missing idempotency
-complete without authorization
 idempotency replay
+idempotency mismatch
 SCENARIOS
+
+for scenario in 'wire equivalent' 'wire different'; do
+    printf '%-38s' "$scenario"
+    for cell in go-go go-php; do
+        if grep -Fxq "PASS $scenario" "$results/$cell"; then
+            printf ' %-8s' PASS
+        else
+            printf ' %-8s' FAIL
+            failed=1
+        fi
+    done
+    printf ' %-8s %-8s\n' N/A N/A
+done
 
 for scenario in 'unexpected error is masked' 'worker recovers' 'corrupt body is masked'; do
     if grep -Fxq "PASS $scenario" "$results/go-php"; then
@@ -83,10 +120,10 @@ for scenario in 'unexpected error is masked' 'worker recovers' 'corrupt body is 
     fi
 done
 
-GRPC_WORKERS=4 timeout 60s docker compose up -d --no-deps --force-recreate php-server
+GRPC_POISON=0 GRPC_WORKERS=4 timeout 60s docker compose up -d --no-deps --force-recreate php-server
 run_cell parallel timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e PARALLEL_ONLY=1 --entrypoint client go-server
 container=$(docker compose ps -q php-server)
-docker logs "$container" >"$results/parallel-logs" 2>&1
+docker logs --since "$started" "$container" >"$results/parallel-logs" 2>&1
 workers=$(jq -Rr 'fromjson? | select(.logger == "frankenphp") | .msg | fromjson? | select(.correlation_id | test("^parallel-[0-9]+-[0-9]+$")) | .worker_id // empty' "$results/parallel-logs" | sort -u | wc -l)
 if [ "$workers" -ge 2 ]; then
     printf 'parallel workers PASS (%s)\n' "$workers"

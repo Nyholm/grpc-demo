@@ -18,11 +18,8 @@ func TestContract(t *testing.T) {
 	create := func(ctx context.Context, req any) (any, error) {
 		return s.CreateTask(ctx, req.(*tasksv1.CreateTaskRequest))
 	}
-	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer demo", "idempotency", "key"))
-	if _, err := s.intercept(context.Background(), &tasksv1.CreateTaskRequest{}, info, create); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("missing authorization: %v", err)
-	}
-	noKey := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer demo"))
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("idempotency", "key"))
+	noKey := context.Background()
 	if _, err := s.intercept(noKey, &tasksv1.CreateTaskRequest{}, info, create); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("missing idempotency: %v", err)
 	}
@@ -39,9 +36,13 @@ func TestContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.intercept(ctx, &tasksv1.CreateTaskRequest{Title: "two"}, info, create)
+	second, err := s.intercept(ctx, &tasksv1.CreateTaskRequest{Title: "one"}, info, create)
 	if err != nil || second.(*tasksv1.CreateTaskResponse).GetTask().GetId() != first.(*tasksv1.CreateTaskResponse).GetTask().GetId() {
 		t.Fatalf("idempotency replay: %v %v", second, err)
+	}
+	_, err = s.intercept(ctx, &tasksv1.CreateTaskRequest{Title: "two"}, info, create)
+	if status.Code(err) != codes.InvalidArgument || status.Convert(err).Message() != "Idempotency key reused with a different request." {
+		t.Fatalf("idempotency mismatch: %v", err)
 	}
 	_, err = s.GetTask(ctx, &tasksv1.GetTaskRequest{Id: "missing"})
 	if status.Code(err) != codes.NotFound || len(status.Convert(err).Details()) != 1 {

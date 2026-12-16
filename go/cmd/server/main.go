@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log"
 	"net"
@@ -27,7 +28,12 @@ type server struct {
 	mu            sync.Mutex
 	tasks         []*tasksv1.Task
 	idempotencyMu sync.Mutex
-	responses     map[string]*tasksv1.CreateTaskResponse
+	responses     map[string]cachedResponse
+}
+
+type cachedResponse struct {
+	hash     [32]byte
+	response *tasksv1.CreateTaskResponse
 }
 
 func detail(code codes.Code, message string, d protoadapt.MessageV1) error {
@@ -39,13 +45,6 @@ func detail(code codes.Code, message string, d protoadapt.MessageV1) error {
 }
 
 func (s *server) intercept(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-	if info.FullMethod != tasksv1.TaskService_CreateTask_FullMethodName && info.FullMethod != tasksv1.TaskService_CompleteTask_FullMethodName {
-		return handler(ctx, req)
-	}
-	auth := metadata.ValueFromIncomingContext(ctx, "authorization")
-	if len(auth) == 0 || auth[0] != "Bearer demo" {
-		return nil, status.Error(codes.Unauthenticated, "unauthorized")
-	}
 	if info.FullMethod != tasksv1.TaskService_CreateTask_FullMethodName {
 		return handler(ctx, req)
 	}
@@ -53,17 +52,31 @@ func (s *server) intercept(ctx context.Context, req any, info *grpc.UnaryServerI
 	if len(keys) == 0 || keys[0] == "" {
 		return nil, status.Error(codes.InvalidArgument, "idempotency key required")
 	}
+	body, err := proto.MarshalOptions{Deterministic: true}.Marshal(req.(proto.Message))
+	if err != nil {
+		return nil, status.Error(codes.Internal, "Internal error.")
+	}
+	hash := sha256.Sum256(body)
 	s.idempotencyMu.Lock()
 	defer s.idempotencyMu.Unlock()
-	if response := s.responses[keys[0]]; response != nil {
-		return proto.Clone(response), nil
+	if cached, ok := s.responses[keys[0]]; ok {
+		if cached.hash != hash {
+			return nil, status.Error(codes.InvalidArgument, "Idempotency key reused with a different request.")
+		}
+		return proto.Clone(cached.response), nil
 	}
 	response, err := handler(ctx, req)
 	if err == nil {
 		if s.responses == nil {
-			s.responses = make(map[string]*tasksv1.CreateTaskResponse)
+			s.responses = make(map[string]cachedResponse)
 		}
-		s.responses[keys[0]] = proto.Clone(response.(*tasksv1.CreateTaskResponse)).(*tasksv1.CreateTaskResponse)
+		if len(s.responses) >= 10000 {
+			for key := range s.responses {
+				delete(s.responses, key)
+				break
+			}
+		}
+		s.responses[keys[0]] = cachedResponse{hash: hash, response: proto.Clone(response.(*tasksv1.CreateTaskResponse)).(*tasksv1.CreateTaskResponse)}
 	}
 	return response, err
 }

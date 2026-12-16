@@ -34,7 +34,7 @@ final class TaskService implements TaskServiceInterface
 
     public function CreateTask(ContextInterface $ctx, CreateTaskRequest $in): CreateTaskResponse
     {
-        if ($in->getTitle() === '__poison__') {
+        if (getenv('GRPC_POISON') === '1' && $in->getTitle() === '__poison__') {
             throw new TypeError('poisoned worker');
         }
         if ($in->getTitle() === '') {
@@ -125,43 +125,42 @@ final class CorrelationIdInterceptor
     }
 }
 
-final class SecurityInterceptor
-{
-    public function handle(ContextInterface $context, string $method, callable $next): string
-    {
-        if (($method === 'CreateTask' || $method === 'CompleteTask') && ($context->getValue('authorization')[0] ?? '') !== 'Bearer demo') {
-            throw new GRPCException('unauthorized', 16);
-        }
-        return $next();
-    }
-}
-
 final class IdempotencyInterceptor
 {
     public function __construct(private readonly PDO $db) {}
 
-    public function handle(ContextInterface $context, string $method, callable $next): string
+    public function handle(ContextInterface $context, string $method, string $requestBody, callable $next): string
     {
         $key = $context->getValue('idempotency')[0] ?? '';
         if ($method === 'CreateTask' && $key === '') {
             throw new GRPCException('idempotency key required', 3);
         }
+        if ($method === 'CreateTask') {
+            $request = new CreateTaskRequest();
+            $request->mergeFromString($requestBody);
+            $hash = hash('sha256', $request->serializeToString());
+        }
         if ($method === 'CreateTask' || $method === 'CompleteTask') {
             $this->db->exec('BEGIN IMMEDIATE');
         }
         if ($method === 'CreateTask') {
-            $stmt = $this->db->prepare('SELECT body FROM idempotency WHERE key = ?');
+            $stmt = $this->db->prepare('SELECT request_hash, body FROM idempotency WHERE key = ?');
             $stmt->execute([$key]);
-            $cached = $stmt->fetchColumn();
+            $cached = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($cached !== false) {
+                if (!hash_equals($cached['request_hash'], $hash)) {
+                    throw new GRPCException('Idempotency key reused with a different request.', 3);
+                }
                 $this->db->exec('COMMIT');
-                return $cached;
+                return $cached['body'];
             }
         }
         $body = $next();
         if ($method === 'CreateTask') {
-            $stmt = $this->db->prepare('INSERT INTO idempotency(key, body) VALUES (:key, :body)');
+            $stmt = $this->db->prepare('INSERT INTO idempotency(key, request_hash, created_at, body) VALUES (:key, :hash, :created_at, :body)');
             $stmt->bindValue(':key', $key);
+            $stmt->bindValue(':hash', $hash);
+            $stmt->bindValue(':created_at', time(), PDO::PARAM_INT);
             $stmt->bindValue(':body', $body, PDO::PARAM_LOB);
             $stmt->execute();
         }
@@ -176,14 +175,12 @@ final class GrpcAdapter
 {
     private readonly ServiceWrapper $service;
     private readonly CorrelationIdInterceptor $correlation;
-    private readonly SecurityInterceptor $security;
     private readonly IdempotencyInterceptor $idempotency;
 
     public function __construct(private readonly PDO $db)
     {
         $this->service = new ServiceWrapper(new Invoker(), TaskServiceInterface::class, new TaskService($db));
         $this->correlation = new CorrelationIdInterceptor();
-        $this->security = new SecurityInterceptor();
         $this->idempotency = new IdempotencyInterceptor($db);
     }
 
@@ -198,13 +195,16 @@ final class GrpcAdapter
             $method = $parts[1];
             $context = new Context($request['metadata']);
             $call = fn () => $this->service->invoke($method, $context, $request['body']);
-            $call = fn () => $this->idempotency->handle($context, $method, $call);
-            $call = fn () => $this->security->handle($context, $method, $call);
+            $call = fn () => $this->idempotency->handle($context, $method, $request['body'], $call);
             $call = fn () => $this->correlation->handle($context, $method, $call);
             return ['body' => $call()];
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
+            }
+            if ($e instanceof PDOException) {
+                error_log(json_encode(['correlation_id' => $correlation, 'exception' => (string) $e], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+                return ['error' => ['code' => 14, 'message' => 'Service temporarily unavailable.']];
             }
             $code = $e instanceof GRPCExceptionInterface ? $e->getCode() : 13;
             if (in_array($code, [2, 13, 14, 15], true) || !$e instanceof GRPCExceptionInterface) {

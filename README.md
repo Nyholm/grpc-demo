@@ -11,7 +11,7 @@ just smoke
 just stress
 ```
 
-Use `GRPC_PATCHED=1 just install` to build the patched client before running `just matrix`.
+`just matrix` runs the client with one worker and works with either image.
 
 To bump image pins, edit their version tags and run `just update` to pull and rebuild them.
 Bumping a pinned dependency also needs `composer update` or `go mod tidy`.
@@ -35,11 +35,15 @@ Twenty cold starts per image at four workers had 4 stock startup crashes and 0 p
 
 `php-server/` builds the raw FrankenPHP gRPC fork, generates the protobuf messages and RoadRunner service interface, and dispatches calls through `ServiceWrapper` and `Invoker`. PHP 8.5 uses protobuf C extension 5.34.2. SQLite uses WAL and the `php-server-data` volume to share tasks and idempotency responses across workers.
 
-`just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement, and runs 20 concurrent creates across four PHP workers. It keeps the SQLite volume. The HTTP API uses `Idempotency` and `X-Correlation-Id` headers when provided and otherwise generates an idempotency key and uses `demo` as the correlation id. `X-Demo-Authorization` defaults to `Bearer demo`; an empty value tests missing authorization. The gRPC contract requires `authorization: Bearer demo` for create and complete, and a nonempty `idempotency` value for create. Reusing a key returns its stored response.
+`just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement, and runs 20 concurrent creates across four PHP workers. It keeps the SQLite volume. The HTTP API uses `Idempotency` and `X-Correlation-Id` headers when provided and otherwise generates an idempotency key and uses `demo` as the correlation id. Create requires a nonempty `idempotency` value. Reusing a key with the same decoded request returns its stored response, while a different request is rejected. PHP prunes keys older than 24 hours on worker start. The Go server keeps at most 10,000 keys.
+
+Legacy demo idempotency records are discarded on upgrade. An old key can execute again.
 
 Gaps:
 
 - The module has no health service or reflection in raw mode.
 - The module cannot return response headers or trailers, or bound the runtime of a PHP call.
 - The app uses an autowired container, not a Symfony kernel with per-request reset.
-- All `UNAVAILABLE` exceptions are masked and recycle the worker because intentional and unexpected cases are not distinguished.
+- gRPC `UNAVAILABLE` exceptions are masked and recycle the worker because intentional and unexpected cases are not distinguished.
+- Cross-language idempotency equivalence for unknown protobuf fields is not exhaustively tested.
+- go.mod still marks errdetails as indirect; run go mod tidy in a follow-up.

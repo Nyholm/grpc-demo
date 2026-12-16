@@ -10,7 +10,14 @@ $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $db->exec('PRAGMA busy_timeout = 5000');
 $db->exec('PRAGMA journal_mode = WAL');
 $db->exec('CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, body BLOB NOT NULL)');
-$db->exec('CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, body BLOB NOT NULL)');
+$db->exec('BEGIN IMMEDIATE');
+$columns = $db->query('PRAGMA table_info(idempotency)')->fetchAll(PDO::FETCH_COLUMN, 1);
+if ($columns !== [] && (!in_array('request_hash', $columns, true) || !in_array('created_at', $columns, true))) {
+    $db->exec('DROP TABLE idempotency');
+}
+$db->exec('CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, request_hash TEXT NOT NULL, created_at INTEGER NOT NULL, body BLOB NOT NULL)');
+$db->exec('DELETE FROM idempotency WHERE created_at < '.(time() - 86400));
+$db->exec('COMMIT');
 
 $container = new Symfony\Component\DependencyInjection\ContainerBuilder();
 $container->register(PDO::class, PDO::class)->setSynthetic(true)->setPublic(true);

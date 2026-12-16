@@ -26,14 +26,12 @@ curl -sS --max-time 10 "$base/tasks/missing" | jq -e '.grpc_code == 5 and .detai
 printf 'PASS unknown id and ErrorInfo\n'
 curl -sS --max-time 10 -X POST "$base/tasks/$id/complete" | jq -e '.grpc_code == 9 and .details[0]["@type"] == "type.googleapis.com/google.rpc.PreconditionFailure"' >/dev/null
 printf 'PASS already completed and PreconditionFailure\n'
-curl -sS --max-time 10 -X POST "$base/tasks" -H 'Content-Type: application/json' -H 'X-Demo-Authorization;' -d '{"title":"no auth"}' | jq -e '.grpc_code == 16' >/dev/null
-printf 'PASS missing authorization\n'
 curl -sS --max-time 10 -X POST "$base/tasks" -H 'Content-Type: application/json' -H 'Idempotency;' -d '{"title":"no key"}' | jq -e '.grpc_code == 3' >/dev/null
 printf 'PASS missing idempotency\n'
-curl -sS --max-time 10 -X POST "$base/tasks/$id/complete" -H 'X-Demo-Authorization;' | jq -e '.grpc_code == 16' >/dev/null
-printf 'PASS complete without authorization\n'
 key="smoke-$(date +%s%N)"
 first=$(curl -fsS --max-time 10 -X POST "$base/tasks" -H 'Content-Type: application/json' -H "Idempotency: $key" -d '{"title":"replay"}')
 second=$(curl -fsS --max-time 10 -X POST "$base/tasks" -H 'Content-Type: application/json' -H "Idempotency: $key" -d '{"title":"replay"}')
 test "$(printf '%s' "$first" | jq -er '.task.id')" = "$(printf '%s' "$second" | jq -er '.task.id')"
 printf 'PASS idempotency replay\n'
+curl -sS --max-time 10 -X POST "$base/tasks" -H 'Content-Type: application/json' -H "Idempotency: $key" -d '{"title":"different"}' | jq -e '.grpc_code == 3 and .error == "Idempotency key reused with a different request."' >/dev/null
+printf 'PASS idempotency mismatch\n'
