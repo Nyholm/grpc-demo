@@ -18,8 +18,8 @@ The HTTP API listens on `localhost:8087`. Create a task with `POST /tasks`, get 
 
 `GRPC_CLIENT=ext` selects the PECL extension. `GRPC_CLIENT=http` selects an unimplemented placeholder. `WORKERS` controls the number of FrankenPHP worker threads; one additional non-worker PHP thread is configured. Each worker reuses its channel across requests.
 
-`just stress` runs oha against one task for 30 seconds at 50 and 200 connections, with 1, 4, 8 and 16 workers. It saves JSON and container logs under `/tmp/opencode/grpc-demo-stress` by default. It reports container state and a post-run responsiveness probe. The test can crash or hang the client due to upstream gRPC ZTS issues.
-It exits non-zero if any cell fails; the stock image is expected to fail at 8 and 16 workers, proving the harness works.
+`just stress` runs oha against one task for 30 seconds at 50 and 200 connections, with 1, 4, 8 and 16 workers. Set `THREADS=4 CONCURRENCY=200` to run one cell. It saves JSON and container logs under `/tmp/opencode/grpc-demo-stress` by default. It reports container state and a post-run responsiveness probe. The test can crash or hang the client due to upstream gRPC ZTS issues.
+It exits non-zero if any cell fails; the stock image is expected to fail at 8 and 16 workers and can also crash when starting 4 workers.
 
 ## Patched grpc
 

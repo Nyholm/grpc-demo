@@ -7,8 +7,8 @@ task=$(curl -fsS --max-time 10 --retry 10 --retry-delay 1 --retry-all-errors -X 
 id=$(printf '%s' "$task" | jq -er '.task.id')
 failed=0
 failed_cells=
-for threads in 1 4 8 16; do
-    for concurrency in 50 200; do
+for threads in ${THREADS:-1 4 8 16}; do
+    for concurrency in ${CONCURRENCY:-50 200}; do
         cell_failed=0
         WORKERS=$threads docker compose up -d --no-deps --force-recreate php-client || cell_failed=1
         curl -fsS --max-time 3 --retry 10 --retry-delay 1 --retry-all-errors "$base/tasks/$id" >/dev/null || true
