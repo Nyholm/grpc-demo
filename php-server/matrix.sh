@@ -18,7 +18,7 @@ run_cell() {
 }
 
 run_http() {
-    GRPC_TARGET="$1:50051" WORKERS=1 timeout 45s docker compose up -d --no-deps --force-recreate php-client || return 1
+    GRPC_TARGET="$1:50051" GRPC_CLIENT=ext WORKERS=1 timeout 45s docker compose up -d --no-deps --force-recreate php-client || return 1
     timeout 20s curl -fsS --max-time 3 --retry 10 --retry-delay 1 --retry-all-errors --retry-max-time 15 http://127.0.0.1:8087/tasks >/dev/null || return 1
     timeout 120s sh php-client/smoke.sh
 }
