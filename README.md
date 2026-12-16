@@ -16,3 +16,9 @@ The HTTP API listens on `localhost:8087`. Create a task with `POST /tasks`, get 
 `GRPC_CLIENT=ext` selects the PECL extension. `GRPC_CLIENT=http` selects an unimplemented placeholder. `WORKERS` controls the number of FrankenPHP worker threads; one additional non-worker PHP thread is configured. Each worker reuses its channel across requests.
 
 `just stress` runs oha against one task for 30 seconds at 50 and 200 connections, with 1, 4, 8 and 16 workers. It saves JSON and container logs under `/tmp/opencode/grpc-demo-stress` by default. It reports container state and a post-run responsiveness probe. The test can crash or hang the client due to upstream gRPC ZTS issues.
+
+## Patched grpc
+
+Run `just patched-install`, `just patched-run` and `just patched-stress` to build and test the patched extension. To return to stock, run `just install` and `just run`.
+
+The 1.86.1 PECL source applies these unmerged upstream patches in order: [#43856](https://github.com/grpc/grpc/pull/43856) thread-local completion queue, [#43858](https://github.com/grpc/grpc/pull/43858) channel watch lock, [#43859](https://github.com/grpc/grpc/pull/43859) root certificate lock, [#43860](https://github.com/grpc/grpc/pull/43860) persistent channel lock, and the root `config.m4` part of [#44220](https://github.com/grpc/grpc/pull/44220) for shutdown. The `php-zts-1.86.1` fork branch holds the upstream patches on fork master, not on the 1.86.1 tag.
