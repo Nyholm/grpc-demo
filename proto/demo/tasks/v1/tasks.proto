@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package demo.tasks.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Nyholm/grpc-demo/go/gen/demo/tasks/v1;tasksv1";
+
+service TaskService {
+  rpc CreateTask(CreateTaskRequest) returns (CreateTaskResponse);
+  rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  rpc CompleteTask(CompleteTaskRequest) returns (CompleteTaskResponse);
+}
+
+enum TaskStatus {
+  TASK_STATUS_UNSPECIFIED = 0;
+  TASK_STATUS_OPEN = 1;
+  TASK_STATUS_COMPLETED = 2;
+}
+
+message Task {
+  string id = 1;
+  string title = 2;
+  TaskStatus status = 3;
+  google.protobuf.Timestamp created_at = 4;
+  bytes payload = 5;
+  repeated string tags = 6;
+}
+
+message CreateTaskRequest {
+  string title = 1;
+  bytes payload = 2;
+  repeated string tags = 3;
+}
+message CreateTaskResponse { Task task = 1; }
+message GetTaskRequest { string id = 1; }
+message GetTaskResponse { Task task = 1; }
+message ListTasksRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+message ListTasksResponse {
+  repeated Task tasks = 1;
+  string next_page_token = 2;
+}
+message CompleteTaskRequest { string id = 1; }
+message CompleteTaskResponse { Task task = 1; }
