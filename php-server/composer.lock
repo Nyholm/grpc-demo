@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c1a6c260069fa33c4fd0875a0407fde9",
+    "content-hash": "1ee90aa657316c76101af78e6a1f122c",
     "packages": [
         {
             "name": "google/common-protos",
@@ -68,23 +68,23 @@
         },
         {
             "name": "google/protobuf",
-            "version": "v4.33.6",
+            "version": "v5.34.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/protocolbuffers/protobuf-php.git",
-                "reference": "84b008c23915ed94536737eae46f41ba3bccfe67"
+                "reference": "c75be589846e6d4d5560df5e1a10cb293a1254b1"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/protocolbuffers/protobuf-php/zipball/84b008c23915ed94536737eae46f41ba3bccfe67",
-                "reference": "84b008c23915ed94536737eae46f41ba3bccfe67",
+                "url": "https://api.github.com/repos/protocolbuffers/protobuf-php/zipball/c75be589846e6d4d5560df5e1a10cb293a1254b1",
+                "reference": "c75be589846e6d4d5560df5e1a10cb293a1254b1",
                 "shasum": ""
             },
             "require": {
-                "php": ">=8.1.0"
+                "php": ">=8.2.0"
             },
             "require-dev": {
-                "phpunit/phpunit": ">=10.5.62 <11.0.0"
+                "phpunit/phpunit": ">=11.5.0 <12.0.0"
             },
             "suggest": {
                 "ext-bcmath": "Need to support JSON deserialization"
@@ -106,10 +106,10 @@
                 "proto"
             ],
             "support": {
-                "source": "https://github.com/protocolbuffers/protobuf-php/tree/v4.33.6"
+                "source": "https://github.com/protocolbuffers/protobuf-php/tree/v5.34.2"
             },
-            "time": "2026-03-18T17:32:05+00:00",
-            "published-time": "2026-03-18T17:32:11+00:00"
+            "time": "2026-05-20T00:14:43+00:00",
+            "published-time": "2026-05-20T00:14:49+00:00"
         },
         {
             "name": "psr/container",
@@ -994,7 +994,8 @@
     "platform": {
         "php": "^8.5",
         "ext-pdo": "*",
-        "ext-pdo_sqlite": "*"
+        "ext-pdo_sqlite": "*",
+        "ext-protobuf": "^5.34"
     },
     "platform-dev": {},
     "plugin-api-version": "2.11.0"

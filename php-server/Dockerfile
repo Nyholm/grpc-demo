@@ -1,4 +1,4 @@
-FROM dunglas/frankenphp:1.14.1-builder AS build
+FROM dunglas/frankenphp:1.14.1-builder-php8.5 AS build
 COPY --from=caddy:2.11.9-builder /usr/bin/xcaddy /usr/bin/xcaddy
 RUN CGO_ENABLED=1 CGO_CFLAGS="$(php-config --includes)" \
     CGO_LDFLAGS="$(php-config --ldflags) $(php-config --libs)" \
@@ -15,8 +15,8 @@ COPY buf.yaml /src/buf.yaml
 COPY proto /src/proto
 RUN printf 'version: v2\nplugins:\n  - remote: buf.build/protocolbuffers/php:v29.3\n    out: gen\n  - local: protoc-gen-php-grpc\n    out: gen\n' > /tmp/buf.gen.yaml && buf generate --template /tmp/buf.gen.yaml
 
-FROM dunglas/frankenphp:1.14.1
-RUN install-php-extensions pdo_sqlite sockets zip bcmath
+FROM dunglas/frankenphp:1.14.1-php8.5
+RUN install-php-extensions pdo_sqlite sockets zip bcmath protobuf-5.34.2
 COPY --from=build /usr/local/bin/frankenphp-grpc /usr/local/bin/frankenphp
 COPY --from=composer:2.11.4 /usr/bin/composer /usr/bin/composer
 WORKDIR /app
