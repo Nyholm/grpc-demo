@@ -1,0 +1,17 @@
+services:
+  go-server:
+    build:
+      context: .
+      dockerfile: go/Dockerfile
+  php-client:
+    build:
+      context: .
+      dockerfile: php-client/Dockerfile
+    environment:
+      GRPC_CLIENT: ${GRPC_CLIENT:-ext}
+      GRPC_TARGET: go-server:50051
+      WORKERS: ${WORKERS:-1}
+    ports:
+      - "8087:80"
+    depends_on:
+      - go-server

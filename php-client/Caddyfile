@@ -1,0 +1,11 @@
+{
+	frankenphp {
+		num_threads 1
+		worker /app/public/index.php {$WORKERS:1}
+	}
+}
+
+:80 {
+	root * /app/public
+	php_server
+}
