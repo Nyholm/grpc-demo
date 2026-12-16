@@ -8,6 +8,7 @@ curl -fsS "$base/tasks/$id" | jq -e --arg id "$id" '.task.id == $id and .task.pa
 curl -fsS "$base/tasks?page_size=1" | jq -e '.tasks | length == 1' >/dev/null
 curl -fsS -X POST "$base/tasks/$id/complete" | jq -e '.task.status == "TASK_STATUS_COMPLETED"' >/dev/null
 test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/tasks" -H 'Content-Type: application/json' -d '{}')" = 400
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/tasks?page_token%5B%5D=1")" = 400
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/tasks/missing")" = 404
 test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/tasks/$id/complete")" = 409
 printf 'PASS HTTP create, get, list, complete, fidelity and errors\n'

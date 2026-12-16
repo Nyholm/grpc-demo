@@ -37,7 +37,11 @@ $handler = static function () use ($client): void {
             if ($size === false || $size < 0 || $size > 2147483647) {
                 throw new InvalidTask('Invalid page_size');
             }
-            $request = new ListTasksRequest(['page_size' => $size, 'page_token' => (string) ($_GET['page_token'] ?? '')]);
+            $token = $_GET['page_token'] ?? '';
+            if (!is_string($token)) {
+                throw new InvalidTask('Invalid page_token');
+            }
+            $request = new ListTasksRequest(['page_size' => $size, 'page_token' => $token]);
             $response = $client->call('ListTasks', $request);
         } elseif (preg_match('#^/tasks/([^/]+)(/complete)?$#', (string) $path, $matches) === 1) {
             $id = rawurldecode($matches[1]);
