@@ -3,7 +3,7 @@ set -eu
 base=${BASE_URL:-http://127.0.0.1:8087}
 results=${RESULTS_DIR:-/tmp/opencode/grpc-demo-stress}
 mkdir -p "$results"
-task=$(curl -fsS -X POST "$base/tasks" -H 'Content-Type: application/json' -d '{"title":"stress"}')
+task=$(curl -fsS --max-time 10 --retry 10 --retry-delay 1 --retry-all-errors -X POST "$base/tasks" -H 'Content-Type: application/json' -d '{"title":"stress"}')
 id=$(printf '%s' "$task" | jq -er '.task.id')
 failed=0
 failed_cells=
@@ -33,7 +33,7 @@ for threads in 1 4 8 16; do
         fi
         docker logs "$container" >"$results/$threads-$concurrency.log" 2>&1 || true
         if grep -E 'SIGSEGV|segmentation fault' "$results/$threads-$concurrency.log"; then cell_failed=1; fi
-        if code=$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "$base/tasks/$id"); then echo "health=responsive http=$code"; else echo 'health=unresponsive'; cell_failed=1; fi
+        if code=$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "$base/tasks/$id") && [ "$code" = 200 ]; then echo "health=responsive http=$code"; else echo "health=unhealthy http=$code"; cell_failed=1; fi
         if [ "$cell_failed" -ne 0 ]; then
             failed=1
             failed_cells="$failed_cells $threads-$concurrency"
