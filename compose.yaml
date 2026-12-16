@@ -7,6 +7,8 @@ services:
     build:
       context: .
       dockerfile: php-client/Dockerfile
+      args:
+        GRPC_PATCHED: ${GRPC_PATCHED:-0}
     environment:
       GRPC_CLIENT: ${GRPC_CLIENT:-ext}
       GRPC_TARGET: go-server:50051

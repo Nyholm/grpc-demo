@@ -23,3 +23,12 @@ smoke:
 
 stress:
     sh {{justfile_directory()}}/php-client/stress.sh
+
+patched-install:
+    GRPC_PATCHED=1 docker compose build php-client
+
+patched-run:
+    GRPC_PATCHED=1 docker compose up -d
+
+patched-stress:
+    GRPC_PATCHED=1 just stress
