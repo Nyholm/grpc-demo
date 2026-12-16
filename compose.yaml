@@ -3,6 +3,11 @@ services:
     build:
       context: .
       dockerfile: go/Dockerfile
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/50051"]
+      interval: 2s
+      timeout: 1s
+      retries: 10
   php-client:
     build:
       context: .
@@ -14,6 +19,7 @@ services:
       GRPC_TARGET: go-server:50051
       WORKERS: ${WORKERS:-1}
     ports:
-      - "8087:80"
+      - "127.0.0.1:8087:80"
     depends_on:
-      - go-server
+      go-server:
+        condition: service_healthy
