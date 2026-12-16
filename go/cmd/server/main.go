@@ -9,25 +9,68 @@ import (
 	"sync"
 
 	tasksv1 "github.com/Nyholm/grpc-demo/go/gen/demo/tasks/v1"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/protoadapt"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type server struct {
 	tasksv1.UnimplementedTaskServiceServer
-	mu    sync.Mutex
-	tasks []*tasksv1.Task
+	mu            sync.Mutex
+	tasks         []*tasksv1.Task
+	idempotencyMu sync.Mutex
+	responses     map[string]*tasksv1.CreateTaskResponse
+}
+
+func detail(code codes.Code, message string, d protoadapt.MessageV1) error {
+	s, err := status.New(code, message).WithDetails(d)
+	if err != nil {
+		return status.Error(codes.Internal, "Internal error.")
+	}
+	return s.Err()
+}
+
+func (s *server) intercept(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	if info.FullMethod != tasksv1.TaskService_CreateTask_FullMethodName && info.FullMethod != tasksv1.TaskService_CompleteTask_FullMethodName {
+		return handler(ctx, req)
+	}
+	auth := metadata.ValueFromIncomingContext(ctx, "authorization")
+	if len(auth) == 0 || auth[0] != "Bearer demo" {
+		return nil, status.Error(codes.Unauthenticated, "unauthorized")
+	}
+	if info.FullMethod != tasksv1.TaskService_CreateTask_FullMethodName {
+		return handler(ctx, req)
+	}
+	keys := metadata.ValueFromIncomingContext(ctx, "idempotency")
+	if len(keys) == 0 || keys[0] == "" {
+		return nil, status.Error(codes.InvalidArgument, "idempotency key required")
+	}
+	s.idempotencyMu.Lock()
+	defer s.idempotencyMu.Unlock()
+	if response := s.responses[keys[0]]; response != nil {
+		return proto.Clone(response), nil
+	}
+	response, err := handler(ctx, req)
+	if err == nil {
+		if s.responses == nil {
+			s.responses = make(map[string]*tasksv1.CreateTaskResponse)
+		}
+		s.responses[keys[0]] = proto.Clone(response.(*tasksv1.CreateTaskResponse)).(*tasksv1.CreateTaskResponse)
+	}
+	return response, err
 }
 
 func (s *server) CreateTask(_ context.Context, req *tasksv1.CreateTaskRequest) (*tasksv1.CreateTaskResponse, error) {
 	if req.Title == "" {
-		return nil, status.Error(codes.InvalidArgument, "title must not be empty")
+		return nil, detail(codes.InvalidArgument, "title must not be empty", &errdetails.BadRequest{FieldViolations: []*errdetails.BadRequest_FieldViolation{{Field: "title", Description: "required"}}})
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -82,7 +125,7 @@ func (s *server) CompleteTask(_ context.Context, req *tasksv1.CompleteTaskReques
 		return nil, err
 	}
 	if task.Status == tasksv1.TaskStatus_TASK_STATUS_COMPLETED {
-		return nil, status.Error(codes.FailedPrecondition, "task already completed")
+		return nil, detail(codes.FailedPrecondition, "task already completed", &errdetails.PreconditionFailure{Violations: []*errdetails.PreconditionFailure_Violation{{Type: "TASK_COMPLETED", Subject: req.Id, Description: "task already completed"}}})
 	}
 	task.Status = tasksv1.TaskStatus_TASK_STATUS_COMPLETED
 	return &tasksv1.CompleteTaskResponse{Task: proto.Clone(task).(*tasksv1.Task)}, nil
@@ -91,7 +134,7 @@ func (s *server) CompleteTask(_ context.Context, req *tasksv1.CompleteTaskReques
 func (s *server) get(id string) (*tasksv1.Task, error) {
 	n, err := strconv.Atoi(id)
 	if err != nil || n < 1 || n > len(s.tasks) || strconv.Itoa(n) != id {
-		return nil, status.Error(codes.NotFound, "task not found")
+		return nil, detail(codes.NotFound, "task not found", &errdetails.ErrorInfo{Reason: "TASK_NOT_FOUND", Domain: "demo.tasks.v1"})
 	}
 	return s.tasks[n-1], nil
 }
@@ -101,8 +144,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	g := grpc.NewServer()
-	tasksv1.RegisterTaskServiceServer(g, &server{})
+	s := &server{}
+	g := grpc.NewServer(grpc.UnaryInterceptor(s.intercept))
+	tasksv1.RegisterTaskServiceServer(g, s)
 	h := health.NewServer()
 	h.SetServingStatus("", healthv1.HealthCheckResponse_SERVING)
 	h.SetServingStatus("demo.tasks.v1.TaskService", healthv1.HealthCheckResponse_SERVING)
