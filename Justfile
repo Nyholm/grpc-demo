@@ -15,7 +15,7 @@ update:
     docker compose build --pull php-client
 
 lint:
-    docker run --rm -v "{{justfile_directory()}}:/workspace" -w /workspace bufbuild/buf:1 lint
+    docker run --rm -v "{{justfile_directory()}}:/workspace" -w /workspace bufbuild/buf:1.76.0 lint
 
 smoke:
     docker compose run --rm --entrypoint client go-server
