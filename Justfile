@@ -24,6 +24,7 @@ smoke:
     sh {{justfile_directory()}}/php-client/smoke.sh
 
 matrix:
+    GRPC_EXT=1 timeout 1200s docker compose build php-client
     sh {{justfile_directory()}}/php-server/matrix.sh
 
 stress:

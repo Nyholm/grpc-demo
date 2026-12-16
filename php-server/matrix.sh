@@ -19,7 +19,7 @@ run_cell() {
 }
 
 run_http() {
-    GRPC_TARGET="$1:50051" GRPC_CLIENT=ext WORKERS=1 timeout 45s docker compose up -d --no-deps --force-recreate php-client || return 1
+    GRPC_TARGET="$1:50051" GRPC_CLIENT="$2" WORKERS=1 timeout 45s docker compose up -d --no-deps --force-recreate php-client || return 1
     timeout 20s curl -fsS --max-time 3 --retry 10 --retry-delay 1 --retry-all-errors --retry-max-time 15 http://127.0.0.1:8087/tasks >/dev/null || return 1
     timeout 120s sh php-client/smoke.sh
 }
@@ -55,8 +55,11 @@ else
 fi
 grep '^slow ' "$results/go-php" || :
 
-run_cell php-go run_http go-server
-run_cell php-php run_http php-server
+run_cell php-go run_http go-server ext
+run_cell php-php run_http php-server ext
+GRPC_EXT=0 timeout 1200s docker compose build php-client
+run_cell http-go run_http go-server http
+run_cell http-php run_http php-server http
 run_cell pdo timeout 20s docker compose exec -T php-server php -r '
 require "/app/vendor/autoload.php";
 require "/app/src.php";
@@ -82,10 +85,10 @@ if ! grep -Fq 'database is locked' "$results/pdo"; then
     failed=1
 fi
 
-printf '\n%-38s %-8s %-8s %-8s %-8s\n' scenario Go/Go Go/PHP PHP/Go PHP/PHP
+printf '\n%-38s %-8s %-8s %-8s %-8s %-8s %-8s\n' scenario Go/Go Go/PHP PHP/Go PHP/PHP HTTP/Go HTTP/PHP
 while IFS= read -r scenario; do
     printf '%-38s' "$scenario"
-    for cell in go-go go-php php-go php-php; do
+    for cell in go-go go-php php-go php-php http-go http-php; do
         if grep -Fxq "PASS $scenario" "$results/$cell"; then
             printf ' %-8s' PASS
         else
@@ -119,7 +122,7 @@ for scenario in 'wire equivalent' 'wire different'; do
             failed=1
         fi
     done
-    printf ' %-8s %-8s\n' N/A N/A
+    printf ' %-8s %-8s %-8s %-8s\n' N/A N/A N/A N/A
 done
 
 printf '%-38s %-8s' 'slow deadline and recovery' N/A
@@ -129,7 +132,7 @@ else
     printf ' %-8s' FAIL
     failed=1
 fi
-printf ' %-8s %-8s\n' N/A N/A
+printf ' %-8s %-8s %-8s %-8s\n' N/A N/A N/A N/A
 
 for scenario in 'unexpected error is masked' 'worker recovers' 'corrupt body is masked' 'slow call deadline' 'slow worker recovers'; do
     if grep -Fxq "PASS $scenario" "$results/go-php"; then

@@ -15,6 +15,9 @@ final class ExtGrpcTaskClient implements TaskClient
 
     public function __construct(string $target)
     {
+        if (!extension_loaded('grpc')) {
+            throw new RuntimeException('The ext gRPC client requires the grpc extension.');
+        }
         $channel = new Channel($target, ['credentials' => ChannelCredentials::createInsecure()]);
         $this->client = new TaskServiceClient($target, [], $channel);
     }

@@ -14,7 +14,7 @@ require __DIR__.'/../src/HttpTaskClient.php';
 
 $client = match (getenv('GRPC_CLIENT') ?: 'ext') {
     'ext' => new ExtGrpcTaskClient(getenv('GRPC_TARGET') ?: 'go-server:50051'),
-    'http' => new HttpTaskClient(),
+    'http' => new HttpTaskClient(getenv('GRPC_TARGET') ?: 'go-server:50051'),
     default => throw new InvalidArgumentException('GRPC_CLIENT must be ext or http'),
 };
 

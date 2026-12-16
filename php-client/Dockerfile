@@ -7,8 +7,11 @@ RUN printf 'version: v2\nplugins:\n  - remote: buf.build/protocolbuffers/php:v29
 FROM dunglas/frankenphp:1.14.1-php8.5
 COPY --from=generate /src/gen /app/gen
 ARG GRPC_PATCHED=0
+ARG GRPC_EXT=1
 COPY php-client/patches /tmp/grpc-patches
-RUN if [ "$GRPC_PATCHED" = 1 ]; then \
+RUN if [ "$GRPC_EXT" = 0 ]; then \
+        :; \
+    elif [ "$GRPC_PATCHED" = 1 ]; then \
         timeout 120s apt-get update && timeout 120s apt-get install -y --no-install-recommends zlib1g-dev && \
         cd /tmp && timeout 120s pecl download grpc-1.86.1 && \
         tar -xzf grpc-1.86.1.tgz && cd /tmp/grpc-1.86.1 && \
