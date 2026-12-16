@@ -1,33 +1,45 @@
 #!/bin/sh
 set -eu
-base=http://127.0.0.1:8087
+base=${BASE_URL:-http://127.0.0.1:8087}
 results=${RESULTS_DIR:-/tmp/opencode/grpc-demo-stress}
 mkdir -p "$results"
 task=$(curl -fsS -X POST "$base/tasks" -H 'Content-Type: application/json' -d '{"title":"stress"}')
 id=$(printf '%s' "$task" | jq -er '.task.id')
 failed=0
+failed_cells=
 for threads in 1 4 8 16; do
     for concurrency in 50 200; do
-        WORKERS=$threads docker compose up -d --no-deps --force-recreate php-client
+        cell_failed=0
+        WORKERS=$threads docker compose up -d --no-deps --force-recreate php-client || cell_failed=1
         curl -fsS --max-time 3 --retry 10 --retry-delay 1 --retry-all-errors "$base/tasks/$id" >/dev/null || true
-        container=$(docker compose ps -aq php-client)
+        container=$(docker compose ps -aq php-client) || cell_failed=1
         result="$results/$threads-$concurrency.json"
-        if timeout 60s docker run --rm --network host ghcr.io/hatoo/oha:latest --no-tui --output-format json -z 30s -t 5s -c "$concurrency" "$base/tasks/$id" >"$result"; then :; else
+        if timeout 60s docker run --rm --network host ghcr.io/hatoo/oha:1.17.0 --no-tui --output-format json -z 30s -t 5s -c "$concurrency" "$base/tasks/$id" >"$result"; then :; else
             echo "load tool failed: $?"
-            failed=1
+            cell_failed=1
         fi
         printf 'threads=%s concurrency=%s ' "$threads" "$concurrency"
         if [ -s "$result" ]; then
-            jq -cr '(.statusCodeDistribution // {}) as $s | (.errorDistribution // {}) as $e | ([$s[]] | add // 0) as $responses | ([$e[]] | add // 0) as $errors | ([$s | to_entries[] | select(.key | startswith("2")) | .value] | add // 0) as $ok | {requests: ($responses + $errors), errors: ($responses + $errors - $ok), errorRatePercent: (if $responses + $errors == 0 then null else 100 * ($responses + $errors - $ok) / ($responses + $errors) end), p99Seconds: .latencyPercentiles.p99, statuses: $s, transportErrors: $e}' "$result" || failed=1
+            jq -cr '(.statusCodeDistribution // {}) as $s | (.errorDistribution // {}) as $e | ([$s[]] | add // 0) as $responses | ([$e[]] | add // 0) as $errors | ([$s | to_entries[] | select(.key | startswith("2")) | .value] | add // 0) as $ok | {requests: ($responses + $errors), errors: ($responses + $errors - $ok), errorRatePercent: (if $responses + $errors == 0 then null else 100 * ($responses + $errors - $ok) / ($responses + $errors) end), p99Seconds: .latencyPercentiles.p99, statuses: $s, transportErrors: $e}' "$result" || cell_failed=1
         else
             echo 'no load results'
-            failed=1
+            cell_failed=1
         fi
-        docker inspect --format 'state={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' "$container"
+        if state=$(docker inspect --format 'state={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' "$container"); then
+            printf '%s\n' "$state"
+            if [ "$state" != 'state=running exit=0 restarts=0' ]; then cell_failed=1; fi
+        else
+            cell_failed=1
+        fi
         docker logs "$container" >"$results/$threads-$concurrency.log" 2>&1 || true
-        if grep -E 'SIGSEGV|segmentation fault' "$results/$threads-$concurrency.log"; then :; fi
-        if code=$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "$base/tasks/$id"); then echo "health=responsive http=$code"; else echo 'health=unresponsive'; fi
+        if grep -E 'SIGSEGV|segmentation fault' "$results/$threads-$concurrency.log"; then cell_failed=1; fi
+        if code=$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "$base/tasks/$id"); then echo "health=responsive http=$code"; else echo 'health=unresponsive'; cell_failed=1; fi
+        if [ "$cell_failed" -ne 0 ]; then
+            failed=1
+            failed_cells="$failed_cells $threads-$concurrency"
+        fi
     done
 done
+if [ "$failed" -ne 0 ]; then printf 'Failed cells:%s\n' "$failed_cells"; fi
 printf 'Results: %s\n' "$results"
 exit "$failed"
