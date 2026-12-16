@@ -55,3 +55,14 @@ Gaps:
 - go.mod still marks errdetails as indirect; run go mod tidy in a follow-up.
 
 See the [module README](https://github.com/Nyholm/frankenphp-grpc/blob/ba38e9fdaf9bc4e34eb5a6fc7237961d7b3d318b/README.md#raw-protobuf-spike) for call and worker limits.
+
+## Server load and shutdown
+
+On 2026-12-16 UTC, `just load` ran ghz v0.121.0 for 20 seconds per read and write cell at 1, 4 and 8 PHP workers and 50 and 200 concurrency, with a Go control. Writes use 100 rotating idempotency keys, so most calls are replays. All grid calls returned OK and all probes passed. The run took 638 seconds.
+
+| Check | Result |
+|---|---|
+| Recycling, 100 requests per thread | 368,783 OK; 3,690 worker IDs |
+| Poison at 5/s | 403,703 reads OK; 99 masked Internal |
+| SIGTERM | 50 in-flight reads OK; slow call DeadlineExceeded at 3.079 s; exit 0 after 2.365 s |
+| One worker, concurrency 400 | 550,962 OK; recovery probe passed |

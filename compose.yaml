@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: go/Dockerfile
+    ports:
+      - "127.0.0.1:50052:50051"
     healthcheck:
       test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/50051"]
       interval: 2s
@@ -14,8 +16,11 @@ services:
       dockerfile: php-server/Dockerfile
     environment:
       GRPC_WORKERS: ${GRPC_WORKERS:-4}
+      GRPC_MAX_REQUESTS: ${GRPC_MAX_REQUESTS:-0}
       GRPC_POISON: ${GRPC_POISON:-0}
       GRPC_SLOW: ${GRPC_SLOW:-0}
+    ports:
+      - "127.0.0.1:50051:50051"
     volumes:
       - php-server-data:/data
   php-client:
