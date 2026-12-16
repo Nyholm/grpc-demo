@@ -24,9 +24,9 @@ run_http() {
     timeout 120s sh php-client/smoke.sh
 }
 
-GRPC_POISON=1 GRPC_WORKERS=1 timeout 60s docker compose up -d --no-deps --force-recreate go-server php-server
+GRPC_POISON=1 GRPC_SLOW=1 GRPC_WORKERS=1 timeout 60s docker compose up -d --no-deps --force-recreate go-server php-server
 run_cell go-go timeout 120s docker compose run --rm --no-deps --entrypoint client go-server
-run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e SKIP_HEALTH=1 --entrypoint client go-server
+run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e SKIP_HEALTH=1 -e GRPC_SLOW=1 --entrypoint client go-server
 
 container=$(docker compose ps -q php-server)
 docker logs --since "$started" "$container" >"$results/worker-logs" 2>&1
@@ -37,12 +37,23 @@ nonfatal=$(worker_id worker-nonfatal)
 after_nonfatal=$(worker_id worker-after-nonfatal)
 poison=$(worker_id worker-poison)
 recovered=$(worker_id worker-recovered)
+slow=$(worker_id worker-slow)
+after_slow=$(worker_id worker-after-slow)
 if [ -n "$nonfatal" ] && [ "$nonfatal" = "$after_nonfatal" ] && [ -n "$poison" ] && [ -n "$recovered" ] && [ "$poison" != "$recovered" ]; then
     printf 'worker survival and replacement PASS\n'
 else
     printf 'worker survival and replacement FAIL\n'
     failed=1
 fi
+slow_replaced=0
+if [ -n "$slow" ] && [ -n "$after_slow" ] && [ "$slow" != "$after_slow" ] && grep -Fq 'Maximum execution time of 4 seconds exceeded' "$results/worker-logs"; then
+    slow_replaced=1
+    printf 'slow worker replacement PASS\n'
+else
+    printf 'slow worker replacement FAIL\n'
+    failed=1
+fi
+grep '^slow ' "$results/go-php" || :
 
 run_cell php-go run_http go-server
 run_cell php-php run_http php-server
@@ -111,7 +122,16 @@ for scenario in 'wire equivalent' 'wire different'; do
     printf ' %-8s %-8s\n' N/A N/A
 done
 
-for scenario in 'unexpected error is masked' 'worker recovers' 'corrupt body is masked'; do
+printf '%-38s %-8s' 'slow deadline and recovery' N/A
+if grep -Fxq 'PASS slow call deadline' "$results/go-php" && grep -Fxq 'PASS slow worker recovers' "$results/go-php" && [ "$slow_replaced" = 1 ]; then
+    printf ' %-8s' PASS
+else
+    printf ' %-8s' FAIL
+    failed=1
+fi
+printf ' %-8s %-8s\n' N/A N/A
+
+for scenario in 'unexpected error is masked' 'worker recovers' 'corrupt body is masked' 'slow call deadline' 'slow worker recovers'; do
     if grep -Fxq "PASS $scenario" "$results/go-php"; then
         printf '%s PASS\n' "$scenario"
     else
@@ -120,7 +140,7 @@ for scenario in 'unexpected error is masked' 'worker recovers' 'corrupt body is 
     fi
 done
 
-GRPC_POISON=0 GRPC_WORKERS=4 timeout 60s docker compose up -d --no-deps --force-recreate php-server
+GRPC_POISON=0 GRPC_SLOW=0 GRPC_WORKERS=4 timeout 60s docker compose up -d --no-deps --force-recreate php-server
 run_cell parallel timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e PARALLEL_ONLY=1 --entrypoint client go-server
 container=$(docker compose ps -q php-server)
 docker logs --since "$started" "$container" >"$results/parallel-logs" 2>&1

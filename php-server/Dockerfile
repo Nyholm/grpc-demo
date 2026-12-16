@@ -1,11 +1,12 @@
 FROM dunglas/frankenphp:1.14.1-builder-php8.5 AS build
 COPY --from=caddy:2.11.9-builder /usr/bin/xcaddy /usr/bin/xcaddy
+COPY --from=grpcmodule . /src
 RUN CGO_ENABLED=1 CGO_CFLAGS="$(php-config --includes)" \
     CGO_LDFLAGS="$(php-config --ldflags) $(php-config --libs)" \
     xcaddy build v2.11.9 --output /usr/local/bin/frankenphp-grpc \
       --with github.com/dunglas/frankenphp@v1.14.1 \
       --with github.com/dunglas/frankenphp/caddy@v1.14.1 \
-      --with github.com/dunglas/frankenphp-grpc=github.com/Nyholm/frankenphp-grpc@72a9ea72e13827fd2d275fc28d207ed73786fefa
+      --with github.com/dunglas/frankenphp-grpc=/src # After push, replace /src with github.com/Nyholm/frankenphp-grpc@5a2f98a31e91739da930bbed01f64f74e9cac88b
 RUN go install github.com/roadrunner-server/grpc/protoc_plugins/v5/protoc-gen-php-grpc@6da12768e66ff9b6273eb1f76c1fe8b2f5d6fd35
 
 FROM bufbuild/buf:1.76.0 AS generate

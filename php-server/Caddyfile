@@ -1,9 +1,12 @@
 {
-	frankenphp
+	frankenphp {
+		php_ini max_execution_time 4
+	}
 	grpc {
 		address :50051
 		worker /app/worker.php
 		raw
 		min_threads {$GRPC_WORKERS:4}
+		max_call_duration 3s
 	}
 }

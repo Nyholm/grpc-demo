@@ -12,9 +12,12 @@ services:
     build:
       context: .
       dockerfile: php-server/Dockerfile
+      additional_contexts:
+        grpcmodule: ../frankenphp-grpc
     environment:
       GRPC_WORKERS: ${GRPC_WORKERS:-4}
       GRPC_POISON: ${GRPC_POISON:-0}
+      GRPC_SLOW: ${GRPC_SLOW:-0}
     volumes:
       - php-server-data:/data
   php-client:

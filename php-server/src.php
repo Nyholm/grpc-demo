@@ -37,6 +37,9 @@ final class TaskService implements TaskServiceInterface
         if (getenv('GRPC_POISON') === '1' && $in->getTitle() === '__poison__') {
             throw new TypeError('poisoned worker');
         }
+        if (getenv('GRPC_SLOW') === '1' && $in->getTitle() === '__slow__') {
+            sleep(10);
+        }
         if ($in->getTitle() === '') {
             throw new GRPCException('title must not be empty', 3, [new BadRequest(['field_violations' => [new FieldViolation(['field' => 'title', 'description' => 'required'])]])]);
         }

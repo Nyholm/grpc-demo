@@ -42,8 +42,10 @@ Legacy demo idempotency records are discarded on upgrade. An old key can execute
 Gaps:
 
 - The module has no health service or reflection in raw mode.
-- The module cannot return response headers or trailers, or bound the runtime of a PHP call.
+- The module cannot return response headers or trailers.
 - The app uses an autowired container, not a Symfony kernel with per-request reset.
 - gRPC `UNAVAILABLE` exceptions are masked and recycle the worker because intentional and unexpected cases are not distinguished.
 - Cross-language idempotency equivalence for unknown protobuf fields is not exhaustively tested.
 - go.mod still marks errdetails as indirect; run go mod tidy in a follow-up.
+
+`max_call_duration` bounds the call while PHP's `max_execution_time` bounds the worker's execution. The worker stays busy until PHP returns or its limit fires. Killing a worker per call would require a FrankenPHP change, which is not included.
