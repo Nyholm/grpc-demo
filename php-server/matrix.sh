@@ -57,6 +57,24 @@ else
 fi
 grep '^slow ' "$results/go-php" || :
 
+connection_recovery() {
+    ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$container")
+    printf '%s' "$ip" | grep -Eq '^[0-9.]+$' || return 1
+    killed=$(timeout 30s docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U tasks -d tasks -tAc "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = 'tasks' AND client_addr = '$ip'::inet AND backend_type = 'client backend'")
+    [ "$killed" -gt 0 ] || return 1
+    timeout 45s docker compose run --rm --no-deps --entrypoint php php-client -r '
+        require "/app/vendor/autoload.php";
+        $client = new Demo\Tasks\V1\TaskServiceClient("php-server:50051", ["credentials" => Grpc\ChannelCredentials::createInsecure()]);
+        for ($i = 0; $i < 10; ++$i) {
+            [, $status] = $client->ListTasks(new Demo\Tasks\V1\ListTasksRequest(["page_size" => 1]), [], ["timeout" => 3000000])->wait();
+            if ($status->code === 0) { exit($i > 0 ? 0 : 1); }
+            if ($status->code !== 14 || $status->details !== "Service temporarily unavailable.") { exit(1); }
+        }
+        exit(1);
+    '
+}
+run_cell connection-recovery connection_recovery
+
 run_cell php-go run_http go-server ext
 run_cell php-php run_http php-server ext
 GRPC_EXT=0 timeout 1200s docker compose build php-client

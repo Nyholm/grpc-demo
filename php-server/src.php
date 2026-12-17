@@ -151,10 +151,17 @@ final class GrpcAdapter
             }
             return ['body' => $response->serializeToString()];
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
+            if (!$e instanceof PDOException || !self::connectionLost($e)) {
+                try {
+                    if ($this->db->inTransaction()) {
+                        $this->db->rollBack();
+                    }
+                } catch (PDOException $rollback) {
+                    $e = $rollback;
+                }
             }
             if ($e instanceof PDOException) {
+                $restart = self::connectionLost($e);
                 error_log(json_encode(['worker_id' => $this->workerId, 'method' => $method, 'exception' => (string) $e], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
                 return ['error' => ['code' => 14, 'message' => 'Service temporarily unavailable.']];
             }
@@ -173,5 +180,12 @@ final class GrpcAdapter
             $status = new Status(['code' => $code, 'message' => $e->getMessage(), 'details' => $details]);
             return ['error' => ['code' => $code, 'message' => $e->getMessage(), 'status_bin' => $status->serializeToString()]];
         }
+    }
+
+    private static function connectionLost(PDOException $e): bool
+    {
+        $state = (string) ($e->errorInfo[0] ?? $e->getCode());
+        return str_starts_with($state, '08') || in_array($state, ['57P01', '57P02', '57P03'], true)
+            || ($state === 'HY000' && preg_match('/no connection to the server|server closed the connection unexpectedly|terminating connection/i', $e->getMessage()) === 1);
     }
 }

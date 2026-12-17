@@ -49,7 +49,7 @@ run_cell() {
     container=$(docker compose ps -aq "$service")
     if ! seed "$port"; then mark "$name-seed"; return; fi
     if [ "$service" = php-server ]; then
-        task=$(docker compose exec -T postgres psql -U tasks -d tasks -tAc 'SELECT min(id) FROM tasks')
+        task=$(timeout 30s docker compose exec -T postgres psql -U tasks -d tasks -tAc 'SELECT min(id) FROM tasks')
     else
         task=1
     fi
@@ -91,7 +91,7 @@ stage=recycling
 GRPC_WORKERS=4 GRPC_MAX_REQUESTS=100 GRPC_POISON=0 GRPC_SLOW=0 timeout 60s docker compose up -d --no-deps --force-recreate php-server
 container=$(docker compose ps -aq php-server)
 seed 50051
-task=$(docker compose exec -T postgres psql -U tasks -d tasks -tAc 'SELECT min(id) FROM tasks')
+task=$(timeout 30s docker compose exec -T postgres psql -U tasks -d tasks -tAc 'SELECT min(id) FROM tasks')
 ghz --call demo.tasks.v1.TaskService/GetTask -d "{\"id\":\"$task\"}" -z 20s --duration-stop=wait -t 5s -c 50 -O json 127.0.0.1:50051 >"$results/recycling.json"
 workers=$(docker logs "$container" 2>&1 | jq -Rr 'fromjson? | select(.logger == "frankenphp") | .msg | fromjson? | .worker_id // empty' | sort -u | wc -l)
 printf 'recycling workers=%s ' "$workers"; report "$results/recycling.json"
