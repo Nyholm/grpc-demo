@@ -1,0 +1,36 @@
+From 32d2d1434d694254828048c90031b9f2a6cee1d7 Mon Sep 17 00:00:00 2001
+From: Tobias Nyholm <tobias.nyholm@eneba.com>
+Date: Thu, 17 Dec 2026 13:59:19 +0100
+Subject: [PATCH] [PHP] Lock default root certs when freeing them at shutdown
+ (follow-up to #43859)
+
+Keep the mutex alive because core may still invoke the roots callback after grpc_shutdown returns.
+---
+ src/php/ext/grpc/channel_credentials.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/php/ext/grpc/channel_credentials.c b/src/php/ext/grpc/channel_credentials.c
+index 2ca5c90713..238ff98759 100644
+--- a/src/php/ext/grpc/channel_credentials.c
++++ b/src/php/ext/grpc/channel_credentials.c
+@@ -108,7 +108,8 @@ PHP_METHOD(ChannelCredentials, setDefaultRootsPem) {
+     return;
+   }
+   gpr_mu_lock(&default_pem_root_certs_mu);
+-  default_pem_root_certs = gpr_realloc(default_pem_root_certs, (pem_roots_length + 1) * sizeof(char));
++  default_pem_root_certs =
++      gpr_realloc(default_pem_root_certs, (pem_roots_length + 1) * sizeof(char));
+   memcpy(default_pem_root_certs, pem_roots, pem_roots_length + 1);
+   gpr_mu_unlock(&default_pem_root_certs_mu);
+ }
+@@ -360,8 +361,10 @@ void grpc_init_channel_credentials(TSRMLS_D) {
+ }
+
+ void grpc_shutdown_channel_credentials(TSRMLS_D) {
++  gpr_mu_lock(&default_pem_root_certs_mu);
+   if (default_pem_root_certs) {
+     gpr_free(default_pem_root_certs);
+     default_pem_root_certs = NULL;
+   }
++  gpr_mu_unlock(&default_pem_root_certs_mu);
+ }

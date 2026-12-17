@@ -27,7 +27,7 @@ It exits non-zero if any cell fails; the stock image is expected to fail at 8 an
 
 Run `just patched-install`, `just patched-run` and `just patched-stress` to build and test the patched extension. To return to stock, run `just install` and `just run`.
 
-The 1.86.1 PECL source applies these unmerged upstream patches in order: [#43856](https://github.com/grpc/grpc/pull/43856) thread-local completion queue, [#43858](https://github.com/grpc/grpc/pull/43858) channel watch lock, [#43859](https://github.com/grpc/grpc/pull/43859) root certificate lock, [#43860](https://github.com/grpc/grpc/pull/43860) persistent channel lock, and the root `config.m4` part of [#44220](https://github.com/grpc/grpc/pull/44220) for shutdown. The `php-zts-1.86.1` fork branch holds the upstream patches on fork master, not on the 1.86.1 tag.
+The 1.86.1 PECL source applies seven patches in order: the unmerged upstream [#43856](https://github.com/grpc/grpc/pull/43856) thread-local completion queue, [#43858](https://github.com/grpc/grpc/pull/43858) channel watch lock, [#43859](https://github.com/grpc/grpc/pull/43859) root certificate lock, [#43860](https://github.com/grpc/grpc/pull/43860) persistent channel lock, the root `config.m4` part of [#44220](https://github.com/grpc/grpc/pull/44220) for shutdown, and two follow-ups proposed on [Nyholm/grpc `php-zts-1.86.1-v2`](https://github.com/Nyholm/grpc/tree/php-zts-1.86.1-v2), not upstream. Patch 0006 follows #43859 and locks the default roots free at shutdown, and 0007 follows #43860 and avoids throws and PHP allocations under the channel mutex.
 
 Twenty cold starts per image at four workers had 4 stock startup crashes and 0 patched crashes. This is not a load test.
 

@@ -1,0 +1,150 @@
+From 08c8d79158c6a757f0f8892adf43aa51379d0660 Mon Sep 17 00:00:00 2001
+From: Tobias Nyholm <tobias.nyholm@eneba.com>
+Date: Thu, 17 Dec 2026 14:00:32 +0100
+Subject: [PATCH] [PHP] Do not throw or allocate PHP memory while holding the
+ channel mutex (follow-up to #43860)
+
+Parse before locking so an error handler can close the channel without deadlocking.
+---
+ src/php/ext/grpc/call.c    |  4 ++--
+ src/php/ext/grpc/channel.c | 49 +++++++++++++++++++++++---------------
+ 2 files changed, 32 insertions(+), 21 deletions(-)
+
+diff --git a/src/php/ext/grpc/call.c b/src/php/ext/grpc/call.c
+index 8e09a2019a..2c40dfe3ab 100644
+--- a/src/php/ext/grpc/call.c
++++ b/src/php/ext/grpc/call.c
+@@ -232,13 +232,12 @@ PHP_METHOD(Call, __construct) {
+   }
+   gpr_mu_lock(&channel->wrapper->mu);
+   if (channel->wrapper == NULL || channel->wrapper->wrapped == NULL) {
++    gpr_mu_unlock(&channel->wrapper->mu);
+     zend_throw_exception(spl_ce_InvalidArgumentException,
+                          "Call cannot be constructed from a closed Channel",
+                          1 TSRMLS_CC);
+-    gpr_mu_unlock(&channel->wrapper->mu);
+     return;
+   }
+-  add_property_zval(getThis(), "channel", channel_obj);
+   wrapped_grpc_timeval *deadline =
+     PHP_GRPC_GET_WRAPPED_OBJECT(wrapped_grpc_timeval, deadline_obj);
+   grpc_slice method_slice = grpc_slice_from_copied_string(method);
+@@ -255,6 +254,7 @@ PHP_METHOD(Call, __construct) {
+   call->owned = true;
+   call->channel = channel;
+   gpr_mu_unlock(&channel->wrapper->mu);
++  add_property_zval(getThis(), "channel", channel_obj);
+ }
+
+ /**
+diff --git a/src/php/ext/grpc/channel.c b/src/php/ext/grpc/channel.c
+index 88951941f7..9e3b0ac247 100644
+--- a/src/php/ext/grpc/channel.c
++++ b/src/php/ext/grpc/channel.c
+@@ -184,7 +184,7 @@ static void delete_persistent_list_entry_locked(char *key,
+   }
+ }
+
+-bool php_grpc_persistent_list_delete_unused_channel_locked(
++static bool php_grpc_persistent_list_delete_unused_channel_locked(
+     char* target,
+     target_bound_le_t* target_bound_status TSRMLS_DC) {
+   zval *data;
+@@ -213,8 +213,8 @@ bool php_grpc_persistent_list_delete_unused_channel_locked(
+   return false;
+ }
+
+-target_bound_le_t* update_and_get_target_upper_bound_locked(char* target,
+-                                                            int bound) {
++static target_bound_le_t* update_and_get_target_upper_bound_locked(char* target,
++                                                                   int bound) {
+   php_grpc_zend_resource *rsrc;
+   target_bound_le_t* target_bound_status;
+   php_grpc_int key_len = strlen(target);
+@@ -264,7 +264,7 @@ void create_channel(
+   efree(args.args);
+ }
+
+-void create_and_add_channel_to_persistent_list_locked(
++static void create_and_add_channel_to_persistent_list_locked(
+     wrapped_grpc_channel *channel,
+     char *target,
+     grpc_channel_args args,
+@@ -515,6 +515,14 @@ PHP_METHOD(Channel, getTarget) {
+ PHP_METHOD(Channel, getConnectivityState) {
+   wrapped_grpc_channel *channel =
+     PHP_GRPC_GET_WRAPPED_OBJECT(wrapped_grpc_channel, getThis());
++  bool try_to_connect = false;
++  /* "|b" == 1 optional bool */
++  if (zend_parse_parameters(ZEND_NUM_ARGS() TSRMLS_CC, "|b", &try_to_connect)
++      == FAILURE) {
++    zend_throw_exception(spl_ce_InvalidArgumentException,
++                         "getConnectivityState expects a bool", 1 TSRMLS_CC);
++    return;
++  }
+   if (channel->wrapper == NULL) {
+     zend_throw_exception(spl_ce_RuntimeException,
+                          "getConnectivityState error."
+@@ -522,13 +530,11 @@ PHP_METHOD(Channel, getConnectivityState) {
+     return;
+   }
+   gpr_mu_lock(&channel->wrapper->mu);
+-  bool try_to_connect = false;
+-  /* "|b" == 1 optional bool */
+-  if (zend_parse_parameters(ZEND_NUM_ARGS() TSRMLS_CC, "|b", &try_to_connect)
+-      == FAILURE) {
+-    zend_throw_exception(spl_ce_InvalidArgumentException,
+-                         "getConnectivityState expects a bool", 1 TSRMLS_CC);
++  if (channel->wrapper->wrapped == NULL) {
+     gpr_mu_unlock(&channel->wrapper->mu);
++    zend_throw_exception(spl_ce_RuntimeException,
++                         "getConnectivityState error."
++                         "Channel is already closed.", 1 TSRMLS_CC);
+     return;
+   }
+   int state = grpc_channel_check_connectivity_state(channel->wrapper->wrapped,
+@@ -547,13 +553,6 @@ PHP_METHOD(Channel, getConnectivityState) {
+ PHP_METHOD(Channel, watchConnectivityState) {
+   wrapped_grpc_channel *channel =
+     PHP_GRPC_GET_WRAPPED_OBJECT(wrapped_grpc_channel, getThis());
+-  if (channel->wrapper == NULL) {
+-    zend_throw_exception(spl_ce_RuntimeException,
+-                         "watchConnectivityState error"
+-                         "Channel is already closed.", 1 TSRMLS_CC);
+-    return;
+-  }
+-  gpr_mu_lock(&channel->wrapper->mu);
+   php_grpc_long last_state;
+   zval *deadline_obj;
+
+@@ -564,7 +563,20 @@ PHP_METHOD(Channel, watchConnectivityState) {
+     zend_throw_exception(spl_ce_InvalidArgumentException,
+                          "watchConnectivityState expects 1 long 1 timeval",
+                          1 TSRMLS_CC);
++    return;
++  }
++  if (channel->wrapper == NULL) {
++    zend_throw_exception(spl_ce_RuntimeException,
++                         "watchConnectivityState error"
++                         "Channel is already closed.", 1 TSRMLS_CC);
++    return;
++  }
++  gpr_mu_lock(&channel->wrapper->mu);
++  if (channel->wrapper->wrapped == NULL) {
+     gpr_mu_unlock(&channel->wrapper->mu);
++    zend_throw_exception(spl_ce_RuntimeException,
++                         "watchConnectivityState error"
++                         "Channel is already closed.", 1 TSRMLS_CC);
+     return;
+   }
+
+@@ -705,8 +717,7 @@ PHP_METHOD(Channel, getPersistentList) {
+   array_init(return_value);
+   zval *data;
+   gpr_mu_lock(&global_persistent_list_mu);
+-  // A fatal error raised by the allocator unwinds with longjmp, so the
+-  // lock is released before the error propagates.
++  // PHP 8.1 and earlier can bail out on allocation failure while locked.
+   zend_try {
+     PHP_GRPC_HASH_FOREACH_VAL_START(&grpc_persistent_list, data)
+       php_grpc_zend_resource *rsrc  =
