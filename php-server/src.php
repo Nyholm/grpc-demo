@@ -141,6 +141,7 @@ final class GrpcAdapter
     public function handle(array $request, bool &$restart): array
     {
         $method = $request['method'];
+        $metadata = ['headers' => ['x-served-by' => 'php'], 'trailers' => ['x-demo-trailer' => 'done']];
         ++$this->counter->calls;
         try {
             [$name, $input] = match ($method) {
@@ -159,7 +160,7 @@ final class GrpcAdapter
             if ($name === 'CreateTask' || $name === 'CompleteTask') {
                 $this->db->commit();
             }
-            return ['body' => $response->serializeToString()];
+            return $metadata + ['body' => $response->serializeToString()];
         } catch (Throwable $e) {
             if (!$e instanceof PDOException || !self::connectionLost($e)) {
                 try {
@@ -173,13 +174,13 @@ final class GrpcAdapter
             if ($e instanceof PDOException) {
                 $restart = self::connectionLost($e);
                 error_log(json_encode(['worker_id' => $this->workerId, 'method' => $method, 'exception' => (string) $e], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
-                return ['error' => ['code' => 14, 'message' => 'Service temporarily unavailable.']];
+                return $metadata + ['error' => ['code' => 14, 'message' => 'Service temporarily unavailable.']];
             }
             $code = $e instanceof GrpcException ? $e->getCode() : 13;
             if (in_array($code, [2, 13, 14, 15], true) || !$e instanceof GrpcException) {
                 $restart = true;
                 error_log(json_encode(['worker_id' => $this->workerId, 'method' => $method, 'exception' => (string) $e], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
-                return ['error' => ['code' => $code, 'message' => 'Internal error.']];
+                return $metadata + ['error' => ['code' => $code, 'message' => 'Internal error.']];
             }
             $details = [];
             foreach ($e->details as $detail) {
@@ -188,7 +189,7 @@ final class GrpcAdapter
                 $details[] = $any;
             }
             $status = new Status(['code' => $code, 'message' => $e->getMessage(), 'details' => $details]);
-            return ['error' => ['code' => $code, 'message' => $e->getMessage(), 'status_bin' => $status->serializeToString()]];
+            return $metadata + ['error' => ['code' => $code, 'message' => $e->getMessage(), 'status_bin' => $status->serializeToString()]];
         }
     }
 

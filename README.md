@@ -33,7 +33,7 @@ Twenty cold starts per image at four workers had 4 stock startup crashes and 0 p
 
 ## Client matrix
 
-`just matrix` runs nine shared scenarios for Go, PHP extension and HTTP clients against both servers. It builds the HTTP client without the grpc extension and leaves that image selected; rebuild with `GRPC_EXT=1 docker compose build php-client` for the extension client.
+`just matrix` runs ten scenarios against both servers: nine shared by Go, PHP extension and HTTP clients, and one Go-only metadata check. It builds the HTTP client without the grpc extension and leaves that image selected; rebuild with `GRPC_EXT=1 docker compose build php-client` for the extension client.
 
 Without the extension, 20 four-worker cold starts had no crashes. `GRPC_CLIENT=http GRPC_EXT=0 THREADS="8 16" CONCURRENCY="50 200" just stress` had no crashes; the four cells had 49–200 deadline-aborted requests at the end of their 30-second runs.
 
@@ -45,14 +45,15 @@ Each PHP worker boots a Symfony kernel once and reuses its services and database
 
 `just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks service reset and reuse, worker replacement and slow-call recovery, and runs 20 concurrent creates across four PHP workers. It resets the PHP server's tasks table at the start. `just load` resets it at the start and on exit, including failure.
 
+Response headers and trailers are supported: the demo sets `x-served-by` and `x-demo-trailer` on success and error replies.
+
 Gaps:
 
 - The module has no health service or reflection in raw mode.
-- The module does not support response headers or trailers set by service code. The `grpc-status-details-bin` trailer is still produced from `error.status_bin`, which `testdata/raw/check.sh` checks in the module with `google.rpc.BadRequest` details. Add support when a service needs a custom header or trailer.
 - gRPC `UNAVAILABLE` exceptions are masked and recycle the worker because intentional and unexpected cases are not distinguished.
 - go.mod still marks errdetails as indirect; run go mod tidy in a follow-up.
 
-See the [module README](https://github.com/Nyholm/frankenphp-grpc/blob/ba38e9fdaf9bc4e34eb5a6fc7237961d7b3d318b/README.md#raw-protobuf-spike) for call and worker limits.
+See the [module README](https://github.com/Nyholm/frankenphp-grpc/blob/6a850f0b4c062663366cd966a216cf913936c491/README.md#raw-protobuf-spike) for call and worker limits.
 
 ## Server load and shutdown
 

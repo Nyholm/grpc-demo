@@ -49,7 +49,7 @@ timeout 30s docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U tasks -d 
 GRPC_POISON=1 GRPC_SLOW=1 GRPC_WORKERS=1 timeout 60s docker compose up -d --no-deps --force-recreate go-server php-server
 run_cell go-go timeout 120s docker compose run --rm --no-deps --entrypoint client go-server
 wait_php
-run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e SKIP_HEALTH=1 --entrypoint client go-server -slow
+run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e SKIP_HEALTH=1 --entrypoint client go-server -slow -server php
 
 container=$(docker compose ps -q php-server)
 docker logs --since "$started" "$container" >"$results/worker-logs" 2>&1
@@ -160,7 +160,9 @@ printf '\n%-38s %-8s %-8s %-8s %-8s %-8s %-8s\n' scenario Go/Go Go/PHP PHP/Go PH
 while IFS= read -r scenario; do
     printf '%-38s' "$scenario"
     for cell in go-go go-php php-go php-php http-go http-php; do
-        if grep -Fxq "PASS $scenario" "$results/$cell"; then
+        if [ "$scenario" = 'response headers and trailers' ] && [ "$cell" != go-go ] && [ "$cell" != go-php ]; then
+            printf ' %-8s' N/A
+        elif grep -Fxq "PASS $scenario" "$results/$cell"; then
             printf ' %-8s' PASS
         else
             printf ' %-8s' FAIL
@@ -177,6 +179,7 @@ next page
 complete
 empty title and BadRequest
 unknown id and ErrorInfo
+response headers and trailers
 already completed and PreconditionFailure
 SCENARIOS
 

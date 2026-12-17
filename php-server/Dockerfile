@@ -5,7 +5,7 @@ RUN CGO_ENABLED=1 CGO_CFLAGS="$(php-config --includes)" \
     xcaddy build v2.11.9 --output /usr/local/bin/frankenphp-grpc \
       --with github.com/dunglas/frankenphp@v1.14.1 \
       --with github.com/dunglas/frankenphp/caddy@v1.14.1 \
-      --with github.com/dunglas/frankenphp-grpc=github.com/Nyholm/frankenphp-grpc@ba38e9fdaf9bc4e34eb5a6fc7237961d7b3d318b
+      --with github.com/dunglas/frankenphp-grpc=github.com/Nyholm/frankenphp-grpc@6a850f0b4c062663366cd966a216cf913936c491
 
 FROM bufbuild/buf:1.76.0 AS generate
 WORKDIR /src

@@ -15,11 +15,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
 func main() {
 	slow := flag.Bool("slow", false, "check the PHP slow-call timeout and recovery")
+	server := flag.String("server", "go", "expected server kind")
 	flag.Parse()
 	addr := os.Getenv("GRPC_TARGET")
 	if addr == "" {
@@ -96,6 +98,18 @@ func main() {
 	notFoundDetails := status.Convert(err).Details()
 	_, notFoundOK := firstDetail[*errdetails.ErrorInfo](notFoundDetails)
 	check("unknown id and ErrorInfo", status.Code(err) == codes.NotFound && notFoundOK)
+	metadataOK := true
+	for _, tc := range []struct {
+		id   string
+		code codes.Code
+	}{{id, codes.OK}, {"missing", codes.NotFound}} {
+		ctx, cancel = newContext()
+		var headers, trailers metadata.MD
+		_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: tc.id}, grpc.Header(&headers), grpc.Trailer(&trailers))
+		cancel()
+		metadataOK = metadataOK && status.Code(err) == tc.code && reflect.DeepEqual(headers.Get("x-served-by"), []string{*server}) && reflect.DeepEqual(trailers.Get("x-demo-trailer"), []string{"done"})
+	}
+	check("response headers and trailers", metadataOK)
 	ctx, cancel = newContext()
 	_, err = c.CompleteTask(ctx, &tasksv1.CompleteTaskRequest{Id: id})
 	cancel()
