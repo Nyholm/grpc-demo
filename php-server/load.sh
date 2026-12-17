@@ -17,7 +17,7 @@ timeout 600s docker run --rm --user "$(id -u):$(id -g)" -e CGO_ENABLED=0 -e GOBI
 timeout 1200s docker compose --parallel 1 --progress quiet build go-server php-server
 
 ghz() {
-    timeout 45s docker run --rm --network host -v "$root/proto:/proto:ro" -v "$results/ghz:/ghz:ro" --entrypoint /ghz alpine:3.21 --insecure --proto /proto/demo/tasks/v1/tasks.proto "$@"
+    timeout "${GHZ_TIMEOUT:-45s}" docker run --rm --network host -v "$root/proto:/proto:ro" -v "$results/ghz:/ghz:ro" --entrypoint /ghz alpine:3.21 --insecure --proto /proto/demo/tasks/v1/tasks.proto "$@"
 }
 report() {
     jq -c '{requests: .count, statuses: .statusCodeDistribution, errors: .errorDistribution, p99_ms: ([(.latencyDistribution // [])[] | select(.percentage == 99) | .latency / 1000000][0] // null)}' "$1"
@@ -33,7 +33,24 @@ mark() {
     failed="$failed $1"
 }
 seed() {
-    ghz --call demo.tasks.v1.TaskService/CreateTask -d '{"title":"load-seed"}' -n 1 -t 5s -O json "127.0.0.1:$1" | jq -e '.statusCodeDistribution.OK == 1' >/dev/null
+    deadline=$(($(date +%s) + 30))
+    while :; do
+        response=$(GHZ_TIMEOUT=3s ghz --call demo.tasks.v1.TaskService/ListTasks -d '{"page_size":1}' -n 1 -t 1s -O json "127.0.0.1:$1") || response=
+        if printf '%s\n' "$response" | jq -e '.statusCodeDistribution.OK == 1' >/dev/null; then
+            break
+        fi
+        printf 'seed readiness failed: %s\n' "$response" >&2
+        if [ "$(date +%s)" -ge "$deadline" ]; then return 1; fi
+        sleep 1
+    done
+    if ! response=$(ghz --call demo.tasks.v1.TaskService/CreateTask -d '{"title":"load-seed"}' -n 1 -t 5s -O json "127.0.0.1:$1"); then
+        printf 'seed create command failed\n' >&2
+        return 1
+    fi
+    if ! printf '%s\n' "$response" | jq -e '.statusCodeDistribution.OK == 1' >/dev/null; then
+        printf 'seed create failed: %s\n' "$response" >&2
+        return 1
+    fi
 }
 run_cell() {
     service=$1 threads=$2 concurrency=$3 method=$4

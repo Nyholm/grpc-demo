@@ -24,10 +24,31 @@ run_http() {
     timeout 120s sh php-client/smoke.sh
 }
 
+wait_php() {
+    timeout 40s docker compose run --rm --no-deps --entrypoint php php-client -r '
+        require "/app/vendor/autoload.php";
+        require "/app/src/TaskClient.php";
+        require "/app/src/HttpTaskClient.php";
+        $client = new HttpTaskClient("php-server:50051");
+        $deadline = microtime(true) + 30;
+        do {
+            try {
+                $client->call("ListTasks", new Demo\Tasks\V1\ListTasksRequest(["page_size" => 1]));
+                exit(0);
+            } catch (GrpcFailure $e) {
+                fwrite(STDERR, "readiness failed: {$e->getMessage()}\n");
+                sleep(1);
+            }
+        } while (microtime(true) < $deadline);
+        exit(1);
+    '
+}
+
 timeout 60s docker compose up -d --wait postgres
 timeout 30s docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U tasks -d tasks -c 'CREATE TABLE IF NOT EXISTS tasks (id BIGSERIAL PRIMARY KEY, body BYTEA NOT NULL); TRUNCATE tasks RESTART IDENTITY'
 GRPC_POISON=1 GRPC_SLOW=1 GRPC_WORKERS=1 timeout 60s docker compose up -d --no-deps --force-recreate go-server php-server
 run_cell go-go timeout 120s docker compose run --rm --no-deps --entrypoint client go-server
+wait_php
 run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e SKIP_HEALTH=1 --entrypoint client go-server -slow
 
 container=$(docker compose ps -q php-server)
@@ -186,6 +207,7 @@ for scenario in 'unexpected error is masked' 'worker recovers' 'corrupt body is 
 done
 
 GRPC_POISON=0 GRPC_SLOW=0 GRPC_WORKERS=4 timeout 60s docker compose up -d --no-deps --force-recreate php-server
+wait_php
 run_cell parallel timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e PARALLEL_ONLY=1 --entrypoint client go-server
 container=$(docker compose ps -q php-server)
 docker logs --since "$started" "$container" >"$results/parallel-logs" 2>&1
