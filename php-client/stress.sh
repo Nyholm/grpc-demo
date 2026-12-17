@@ -10,9 +10,35 @@ failed_cells=
 for threads in ${THREADS:-1 4 8 16}; do
     for concurrency in ${CONCURRENCY:-50 200}; do
         cell_failed=0
-        WORKERS=$threads docker compose up -d --no-deps --force-recreate php-client || cell_failed=1
+        reason=
+        if docker compose rm -fs php-client; then
+            for attempt in $(seq 1 30); do
+                if ! container=$(docker compose ps -aq php-client); then
+                    reason='could not check container removal'
+                    break
+                fi
+                if [ -z "$container" ]; then break; fi
+                sleep 1
+            done
+            if [ -n "$container" ] && [ -z "$reason" ]; then reason='previous container not removed'; fi
+        else
+            reason='could not remove previous container'
+        fi
+        if [ -z "$reason" ]; then
+            if ! WORKERS=$threads docker compose up -d --no-deps --force-recreate php-client; then
+                reason='container start failed'
+            elif ! container=$(docker compose ps -aq php-client) || [ -z "$container" ] ||
+                ! state=$(docker inspect --format '{{.State.Status}}' "$container") || [ "$state" != running ]; then
+                reason='container not running after start'
+            fi
+        fi
+        if [ -n "$reason" ]; then
+            printf 'threads=%s concurrency=%s FAILED: %s\n' "$threads" "$concurrency" "$reason"
+            failed=1
+            failed_cells="$failed_cells $threads-$concurrency"
+            continue
+        fi
         curl -fsS --max-time 3 --retry 10 --retry-delay 1 --retry-all-errors "$base/tasks/$id" >/dev/null || true
-        container=$(docker compose ps -aq php-client) || cell_failed=1
         result="$results/$threads-$concurrency.json"
         if timeout 60s docker run --rm --network host ghcr.io/hatoo/oha:1.17.0 --no-tui --output-format json -z 30s -t 5s -c "$concurrency" "$base/tasks/$id" >"$result"; then :; else
             echo "load tool failed: $?"
