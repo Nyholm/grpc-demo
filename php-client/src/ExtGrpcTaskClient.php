@@ -24,11 +24,7 @@ final class ExtGrpcTaskClient implements TaskClient
 
     public function call(string $method, Message $request): Message
     {
-        $metadata = [
-            'idempotency' => [$_SERVER['HTTP_IDEMPOTENCY'] ?? bin2hex(random_bytes(16))],
-            'x-correlation-id' => [$_SERVER['HTTP_X_CORRELATION_ID'] ?? 'demo'],
-        ];
-        [$response, $status] = $this->client->$method($request, $metadata, ['timeout' => 3000000])->wait();
+        [$response, $status] = $this->client->$method($request, [], ['timeout' => 3000000])->wait();
         if ($status->code !== \Grpc\STATUS_OK) {
             $error = match ($status->code) {
                 \Grpc\STATUS_INVALID_ARGUMENT => new InvalidTask($status->details, $status->code),

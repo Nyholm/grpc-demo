@@ -15,7 +15,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -38,11 +37,8 @@ func main() {
 		}
 		return
 	}
-	sequence := 0
 	newContext := func() (context.Context, context.CancelFunc) {
-		sequence++
-		ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("idempotency", fmt.Sprintf("%d-%d", time.Now().UnixNano(), sequence), "x-correlation-id", "demo"))
-		return context.WithTimeout(ctx, 15*time.Second)
+		return context.WithTimeout(context.Background(), 15*time.Second)
 	}
 	failed := false
 	check := func(name string, ok bool) {
@@ -84,13 +80,13 @@ func main() {
 	completed, err := c.CompleteTask(ctx, &tasksv1.CompleteTaskRequest{Id: id})
 	cancel()
 	check("complete", err == nil && completed.GetTask().GetStatus() == tasksv1.TaskStatus_TASK_STATUS_COMPLETED)
-	ctx, cancel = labeledContext("worker-nonfatal")
+	ctx, cancel = newContext()
 	_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{})
 	cancel()
 	badDetails := status.Convert(err).Details()
 	_, badOK := firstDetail[*errdetails.BadRequest](badDetails)
 	check("empty title and BadRequest", status.Code(err) == codes.InvalidArgument && badOK)
-	ctx, cancel = labeledContext("worker-after-nonfatal")
+	ctx, cancel = newContext()
 	_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: id})
 	cancel()
 	check("after nonfatal", err == nil)
@@ -106,37 +102,12 @@ func main() {
 	preconditionDetails := status.Convert(err).Details()
 	_, preconditionOK := firstDetail[*errdetails.PreconditionFailure](preconditionDetails)
 	check("already completed and PreconditionFailure", status.Code(err) == codes.FailedPrecondition && preconditionOK)
-	ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
-	_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "missing key"})
-	cancel()
-	check("missing idempotency", status.Code(err) == codes.InvalidArgument)
-	key := fmt.Sprintf("replay-%d", time.Now().UnixNano())
-	ctx, cancel = context.WithTimeout(metadata.NewOutgoingContext(context.Background(), metadata.Pairs("idempotency", key)), 15*time.Second)
-	first, err := c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "replay"})
-	if err == nil {
-		var replay *tasksv1.CreateTaskResponse
-		replay, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "replay"})
-		check("idempotency replay", err == nil && first.GetTask().GetId() == replay.GetTask().GetId())
-	} else {
-		check("idempotency replay", false)
-	}
-	_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "different"})
-	check("idempotency mismatch", status.Code(err) == codes.InvalidArgument && status.Convert(err).Message() == "Idempotency key reused with a different request.")
-	cancel()
-	ctx, cancel = labeledContext("wire-replay")
-	var wireFirst, wireReplay, wireDifferent []byte
-	wireErr := conn.Invoke(ctx, tasksv1.TaskService_CreateTask_FullMethodName, []byte{0x0a, 0x01, 0x61}, &wireFirst, grpc.ForceCodec(rawCodec{}))
-	wireReplayErr := conn.Invoke(ctx, tasksv1.TaskService_CreateTask_FullMethodName, []byte{0x0a, 0x01, 0x61, 0x12, 0x00}, &wireReplay, grpc.ForceCodec(rawCodec{}))
-	check("wire equivalent", wireErr == nil && wireReplayErr == nil && len(wireFirst) > 0 && bytes.Equal(wireFirst, wireReplay))
-	wireDifferentErr := conn.Invoke(ctx, tasksv1.TaskService_CreateTask_FullMethodName, []byte{0x0a, 0x01, 0x62}, &wireDifferent, grpc.ForceCodec(rawCodec{}))
-	check("wire different", status.Code(wireDifferentErr) == codes.InvalidArgument && status.Convert(wireDifferentErr).Message() == "Idempotency key reused with a different request.")
-	cancel()
 	if os.Getenv("SKIP_HEALTH") == "1" {
-		ctx, cancel = labeledContext("worker-poison")
+		ctx, cancel = newContext()
 		_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "__poison__"})
 		cancel()
 		check("unexpected error is masked", status.Code(err) == codes.Internal && status.Convert(err).Message() == "Internal error.")
-		ctx, cancel = labeledContext("worker-recovered")
+		ctx, cancel = newContext()
 		_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: id})
 		cancel()
 		check("worker recovers", err == nil)
@@ -147,7 +118,7 @@ func main() {
 		check("corrupt body is masked", status.Code(err) == codes.Internal && status.Convert(err).Message() == "Internal error.")
 	}
 	if *slow {
-		ctx, cancel = labeledContext("worker-slow")
+		ctx, cancel = newContext()
 		started := time.Now()
 		_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "__slow__"})
 		elapsed := time.Since(started)
@@ -156,11 +127,9 @@ func main() {
 		check("slow call deadline", status.Code(err) == codes.DeadlineExceeded && elapsed >= 3*time.Second && elapsed <= 5*time.Second)
 		recoveryStart := time.Now()
 		for {
-			base, baseCancel := labeledContext("worker-after-slow")
-			ctx, cancel = context.WithTimeout(base, 500*time.Millisecond)
+			ctx, cancel = context.WithTimeout(context.Background(), 500*time.Millisecond)
 			_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: id})
 			cancel()
-			baseCancel()
 			fmt.Printf("slow recovery: code=%s elapsed=%s since_call=%s error=%v\n", status.Code(err), time.Since(recoveryStart), time.Since(started), err)
 			if err == nil || time.Since(recoveryStart) >= 10*time.Second {
 				break
@@ -174,20 +143,15 @@ func main() {
 	}
 }
 
-func labeledContext(label string) (context.Context, context.CancelFunc) {
-	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("idempotency", fmt.Sprintf("%s-%d", label, time.Now().UnixNano()), "x-correlation-id", label))
-	return context.WithTimeout(ctx, 15*time.Second)
-}
-
 func checkParallel(c tasksv1.TaskServiceClient) bool {
-	ctx, cancel := labeledContext("poison-disabled")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	_, err := c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "__poison__"})
 	cancel()
 	if err != nil {
 		fmt.Println("FAIL poison disabled:", err)
 		return false
 	}
-	ctx, cancel = labeledContext("parallel-before")
+	ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
 	before, err := c.ListTasks(ctx, &tasksv1.ListTasksRequest{})
 	cancel()
 	if err != nil {
@@ -208,7 +172,7 @@ func checkParallel(c tasksv1.TaskServiceClient) bool {
 	for i := 0; i < count; i++ {
 		go func(i int) {
 			label := fmt.Sprintf("parallel-%d-%d", run, i)
-			ctx, cancel := labeledContext(label)
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			created, err := c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: label})
 			results <- result{created.GetTask().GetId(), err}
@@ -223,7 +187,7 @@ func checkParallel(c tasksv1.TaskServiceClient) bool {
 		}
 		ids[result.id] = true
 	}
-	ctx, cancel = labeledContext("parallel-after")
+	ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
 	after, err := c.ListTasks(ctx, &tasksv1.ListTasksRequest{})
 	cancel()
 	if err != nil || len(after.GetTasks()) != len(before.GetTasks())+count {

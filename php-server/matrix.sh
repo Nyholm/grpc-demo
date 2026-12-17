@@ -31,14 +31,14 @@ run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=ph
 container=$(docker compose ps -q php-server)
 docker logs --since "$started" "$container" >"$results/worker-logs" 2>&1
 worker_id() {
-    jq -Rr --arg label "$1" 'fromjson? | select(.logger == "frankenphp") | .msg | fromjson? | select(.correlation_id == $label) | .worker_id // empty' "$results/worker-logs" | tail -1
+    jq -Rsr --arg title "$1" --argjson next "$2" '[split("\n")[] | fromjson? | select(.logger == "frankenphp") | .msg | fromjson? | select(.worker_id != null and .title != null or .id != null)] | (map(.title) | index($title)) as $i | if $i == null then empty elif $next then .[$i+1:][] | select(.method == "/demo.tasks.v1.TaskService/GetTask") | .worker_id else .[$i].worker_id end' "$results/worker-logs" | head -1
 }
-nonfatal=$(worker_id worker-nonfatal)
-after_nonfatal=$(worker_id worker-after-nonfatal)
-poison=$(worker_id worker-poison)
-recovered=$(worker_id worker-recovered)
-slow=$(worker_id worker-slow)
-after_slow=$(worker_id worker-after-slow)
+nonfatal=$(worker_id '' false)
+after_nonfatal=$(worker_id '' true)
+poison=$(worker_id __poison__ false)
+recovered=$(worker_id __poison__ true)
+slow=$(worker_id __slow__ false)
+after_slow=$(worker_id __slow__ true)
 if [ -n "$nonfatal" ] && [ "$nonfatal" = "$after_nonfatal" ] && [ -n "$poison" ] && [ -n "$recovered" ] && [ "$poison" != "$recovered" ]; then
     printf 'worker survival and replacement PASS\n'
 else
@@ -69,12 +69,11 @@ $db = new PDO("sqlite:".$file);
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $db->exec("PRAGMA busy_timeout = 0");
 $db->exec("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, body BLOB NOT NULL)");
-$db->exec("CREATE TABLE idempotency (key TEXT PRIMARY KEY, request_hash TEXT NOT NULL, created_at INTEGER NOT NULL, body BLOB NOT NULL)");
 $lock = new PDO("sqlite:".$file);
 $lock->exec("BEGIN IMMEDIATE");
 $adapter = new GrpcAdapter($db);
 $restart = false;
-$request = ["method" => "/demo.tasks.v1.TaskService/CreateTask", "metadata" => ["idempotency" => ["pdo-test"], "x-correlation-id" => ["pdo-test"]], "body" => (new Demo\Tasks\V1\CreateTaskRequest(["title" => "pdo-test"]))->serializeToString()];
+$request = ["method" => "/demo.tasks.v1.TaskService/CreateTask", "body" => (new Demo\Tasks\V1\CreateTaskRequest(["title" => "pdo-test"]))->serializeToString()];
 $result = $adapter->handle($request, $restart);
 if ($restart || ($result["error"]["code"] ?? null) !== 14 || ($result["error"]["message"] ?? null) !== "Service temporarily unavailable.") { exit(1); }
 $lock->exec("ROLLBACK");
@@ -107,23 +106,7 @@ complete
 empty title and BadRequest
 unknown id and ErrorInfo
 already completed and PreconditionFailure
-missing idempotency
-idempotency replay
-idempotency mismatch
 SCENARIOS
-
-for scenario in 'wire equivalent' 'wire different'; do
-    printf '%-38s' "$scenario"
-    for cell in go-go go-php; do
-        if grep -Fxq "PASS $scenario" "$results/$cell"; then
-            printf ' %-8s' PASS
-        else
-            printf ' %-8s' FAIL
-            failed=1
-        fi
-    done
-    printf ' %-8s %-8s %-8s %-8s\n' N/A N/A N/A N/A
-done
 
 printf '%-38s %-8s' 'slow deadline and recovery' N/A
 if grep -Fxq 'PASS slow call deadline' "$results/go-php" && grep -Fxq 'PASS slow worker recovers' "$results/go-php" && [ "$slow_replaced" = 1 ]; then
@@ -147,7 +130,7 @@ GRPC_POISON=0 GRPC_SLOW=0 GRPC_WORKERS=4 timeout 60s docker compose up -d --no-d
 run_cell parallel timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e PARALLEL_ONLY=1 --entrypoint client go-server
 container=$(docker compose ps -q php-server)
 docker logs --since "$started" "$container" >"$results/parallel-logs" 2>&1
-workers=$(jq -Rr 'fromjson? | select(.logger == "frankenphp") | .msg | fromjson? | select(.correlation_id | test("^parallel-[0-9]+-[0-9]+$")) | .worker_id // empty' "$results/parallel-logs" | sort -u | wc -l)
+workers=$(jq -Rr 'fromjson? | select(.logger == "frankenphp") | .msg | fromjson? | select((.title // "") | test("^parallel-[0-9]+-[0-9]+$")) | .worker_id // empty' "$results/parallel-logs" | sort -u | wc -l)
 if [ "$workers" -ge 2 ]; then
     printf 'parallel workers PASS (%s)\n' "$workers"
 else

@@ -27,7 +27,7 @@ mark() {
     failed="$failed $1"
 }
 seed() {
-    ghz --call demo.tasks.v1.TaskService/CreateTask -d '{"title":"load-seed"}' -m "{\"idempotency\":\"seed-$(date +%s%N)\"}" -n 1 -t 5s -O json "127.0.0.1:$1" | jq -e '.statusCodeDistribution.OK == 1' >/dev/null
+    ghz --call demo.tasks.v1.TaskService/CreateTask -d '{"title":"load-seed"}' -n 1 -t 5s -O json "127.0.0.1:$1" | jq -e '.statusCodeDistribution.OK == 1' >/dev/null
 }
 run_cell() {
     service=$1 threads=$2 concurrency=$3 method=$4
@@ -50,13 +50,11 @@ run_cell() {
     if [ "$method" = read ]; then
         call=GetTask
         data="{\"id\":\"$task\"}"
-        metadata='{}'
     else
         call=CreateTask
         data='{"title":"load-write"}'
-        metadata="{\"idempotency\":\"$name-{{mod .RequestNumber 100}}\"}"
     fi
-    if ! ghz --call "demo.tasks.v1.TaskService/$call" -d "$data" -m "$metadata" -z 20s --duration-stop=wait -t 5s -c "$concurrency" -O json "127.0.0.1:$port" >"$results/$name.json"; then
+    if ! ghz --call "demo.tasks.v1.TaskService/$call" -d "$data" -z 20s --duration-stop=wait -t 5s -c "$concurrency" -O json "127.0.0.1:$port" >"$results/$name.json"; then
         mark "$name-ghz"
         docker logs --tail 30 "$container"
         return
@@ -99,7 +97,7 @@ container=$(docker compose ps -aq php-server)
 seed 50051
 timeout 45s docker run --rm --network host -v "$root/proto:/proto:ro" -v "$results:/out" --entrypoint sh alpine:3.21 -c '
     /out/ghz --insecure --proto /proto/demo/tasks/v1/tasks.proto --call demo.tasks.v1.TaskService/GetTask -d "{\"id\":\"$1\"}" -z 20s --duration-stop=wait -t 5s -c 50 -O json 127.0.0.1:50051 > /out/poison-read.json & p=$!
-    /out/ghz --insecure --proto /proto/demo/tasks/v1/tasks.proto --call demo.tasks.v1.TaskService/CreateTask -d "{\"title\":\"__poison__\"}" -m "{\"idempotency\":\"poison-{{.UUID}}\"}" -z 20s --duration-stop=wait -t 5s -c 1 -r 5 --count-errors -O json 127.0.0.1:50051 > /out/poison-write.json; a=$?
+    /out/ghz --insecure --proto /proto/demo/tasks/v1/tasks.proto --call demo.tasks.v1.TaskService/CreateTask -d "{\"title\":\"__poison__\"}" -z 20s --duration-stop=wait -t 5s -c 1 -r 5 --count-errors -O json 127.0.0.1:50051 > /out/poison-write.json; a=$?
     wait "$p"; b=$?; exit $((a || b))
 ' sh "$task"
 printf 'poison reads '; report "$results/poison-read.json"
@@ -112,7 +110,7 @@ container=$(docker compose ps -aq php-server)
 seed 50051
 timeout 35s docker run --rm --network host -v "$root/proto:/proto:ro" -v "$results:/out" --entrypoint sh alpine:3.21 -c '
     /out/ghz --insecure --proto /proto/demo/tasks/v1/tasks.proto --call demo.tasks.v1.TaskService/GetTask -d "{\"id\":\"$1\"}" -z 4s --duration-stop=wait -t 3s -c 50 -O json 127.0.0.1:50051 > /out/term-read.json & p=$!
-    /out/ghz --insecure --proto /proto/demo/tasks/v1/tasks.proto --call demo.tasks.v1.TaskService/CreateTask -d "{\"title\":\"__slow__\"}" -m "{\"idempotency\":\"slow-{{.UUID}}\"}" -n 1 -c 1 -t 10s --count-errors -O json 127.0.0.1:50051 > /out/term-slow.json; a=$?
+    /out/ghz --insecure --proto /proto/demo/tasks/v1/tasks.proto --call demo.tasks.v1.TaskService/CreateTask -d "{\"title\":\"__slow__\"}" -n 1 -c 1 -t 10s --count-errors -O json 127.0.0.1:50051 > /out/term-slow.json; a=$?
     wait "$p"; b=$?; exit $((a || b))
 ' sh "$task" & load=$!
 sleep 2

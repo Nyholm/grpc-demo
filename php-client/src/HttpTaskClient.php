@@ -34,8 +34,6 @@ final class HttpTaskClient implements TaskClient
                     'content-type' => 'application/grpc',
                     'te' => 'trailers',
                     'grpc-timeout' => '3000000u',
-                    'idempotency' => $_SERVER['HTTP_IDEMPOTENCY'] ?? bin2hex(random_bytes(16)),
-                    'x-correlation-id' => $_SERVER['HTTP_X_CORRELATION_ID'] ?? 'demo',
                 ],
                 'body' => "\x00".pack('N', strlen($message)).$message,
                 'max_duration' => 3,

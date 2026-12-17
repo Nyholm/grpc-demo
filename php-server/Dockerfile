@@ -6,14 +6,12 @@ RUN CGO_ENABLED=1 CGO_CFLAGS="$(php-config --includes)" \
       --with github.com/dunglas/frankenphp@v1.14.1 \
       --with github.com/dunglas/frankenphp/caddy@v1.14.1 \
       --with github.com/dunglas/frankenphp-grpc=github.com/Nyholm/frankenphp-grpc@ba38e9fdaf9bc4e34eb5a6fc7237961d7b3d318b
-RUN go install github.com/roadrunner-server/grpc/protoc_plugins/v5/protoc-gen-php-grpc@6da12768e66ff9b6273eb1f76c1fe8b2f5d6fd35
 
 FROM bufbuild/buf:1.76.0 AS generate
-COPY --from=build /root/go/bin/protoc-gen-php-grpc /usr/local/bin/protoc-gen-php-grpc
 WORKDIR /src
 COPY buf.yaml /src/buf.yaml
 COPY proto /src/proto
-RUN printf 'version: v2\nplugins:\n  - remote: buf.build/protocolbuffers/php:v29.3\n    out: gen\n  - local: protoc-gen-php-grpc\n    out: gen\n' > /tmp/buf.gen.yaml && buf generate --template /tmp/buf.gen.yaml
+RUN printf 'version: v2\nplugins:\n  - remote: buf.build/protocolbuffers/php:v29.3\n    out: gen\n' > /tmp/buf.gen.yaml && buf generate --template /tmp/buf.gen.yaml
 
 FROM dunglas/frankenphp:1.14.1-php8.5
 RUN install-php-extensions pdo_sqlite sockets zip bcmath protobuf-5.34.2

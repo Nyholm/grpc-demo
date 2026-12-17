@@ -33,36 +33,25 @@ Twenty cold starts per image at four workers had 4 stock startup crashes and 0 p
 
 ## Client matrix
 
-On 2026-12-16, `just matrix` passed all 12 shared scenarios for Go, PHP extension and HTTP clients against both servers. It builds the HTTP client without the grpc extension and leaves that image selected; rebuild with `GRPC_EXT=1 docker compose build php-client` for the extension client.
+`just matrix` runs nine shared scenarios for Go, PHP extension and HTTP clients against both servers. It builds the HTTP client without the grpc extension and leaves that image selected; rebuild with `GRPC_EXT=1 docker compose build php-client` for the extension client.
 
 Without the extension, 20 four-worker cold starts had no crashes. `GRPC_CLIENT=http GRPC_EXT=0 THREADS="8 16" CONCURRENCY="50 200" just stress` had no crashes; the four cells had 49–200 deadline-aborted requests at the end of their 30-second runs.
 
 ## PHP gRPC server
 
-`php-server/` builds the raw FrankenPHP gRPC fork, generates the protobuf messages and RoadRunner service interface, and dispatches calls through `ServiceWrapper` and `Invoker`. PHP 8.5 uses protobuf C extension 5.34.2. SQLite uses WAL and the `php-server-data` volume to share tasks and idempotency responses across workers.
+`php-server/` builds the raw FrankenPHP gRPC fork, generates protobuf messages and dispatches calls directly. PHP 8.5 uses protobuf C extension 5.34.2. SQLite uses WAL and the `php-server-data` volume to share tasks across workers.
 
-`just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement and slow-call recovery, and runs 20 concurrent creates across four PHP workers. It keeps the SQLite volume. The HTTP API uses `Idempotency` and `X-Correlation-Id` headers when provided and otherwise generates an idempotency key and uses `demo` as the correlation id. Create requires a nonempty `idempotency` value. Reusing a key with the same decoded request returns its stored response, while a different request is rejected. PHP prunes keys older than 24 hours on worker start. The Go server keeps at most 10,000 keys.
-
-Legacy demo idempotency records are discarded on upgrade. An old key can execute again.
+`just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement and slow-call recovery, and runs 20 concurrent creates across four PHP workers. It keeps the SQLite volume.
 
 Gaps:
 
 - The module has no health service or reflection in raw mode.
 - The module cannot return response headers or trailers.
-- The app uses an autowired container, not a Symfony kernel with per-request reset.
 - gRPC `UNAVAILABLE` exceptions are masked and recycle the worker because intentional and unexpected cases are not distinguished.
-- Cross-language idempotency equivalence for unknown protobuf fields is not exhaustively tested.
 - go.mod still marks errdetails as indirect; run go mod tidy in a follow-up.
 
 See the [module README](https://github.com/Nyholm/frankenphp-grpc/blob/ba38e9fdaf9bc4e34eb5a6fc7237961d7b3d318b/README.md#raw-protobuf-spike) for call and worker limits.
 
 ## Server load and shutdown
 
-On 2026-12-16 UTC, `just load` ran ghz v0.121.0 for 20 seconds per read and write cell at 1, 4 and 8 PHP workers and 50 and 200 concurrency, with a Go control. Writes use 100 rotating idempotency keys, so most calls are replays. All grid calls returned OK and all probes passed. The run took 638 seconds.
-
-| Check | Result |
-|---|---|
-| Recycling, 100 requests per thread | 368,783 OK; 3,690 worker IDs |
-| Poison at 5/s | 403,703 reads OK; 99 masked Internal |
-| SIGTERM | 50 in-flight reads OK; slow call DeadlineExceeded at 3.079 s; exit 0 after 2.365 s |
-| One worker, concurrency 400 | 550,962 OK; recovery probe passed |
+`just load` runs ghz v0.121.0 for 20 seconds per read and write cell at 1, 4 and 8 PHP workers and 50 and 200 concurrency, with a Go control. It also checks recycling, poisoned workers, SIGTERM and saturation.

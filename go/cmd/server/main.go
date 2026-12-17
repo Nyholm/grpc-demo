@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"log"
 	"net"
@@ -15,7 +14,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -25,15 +23,8 @@ import (
 
 type server struct {
 	tasksv1.UnimplementedTaskServiceServer
-	mu            sync.Mutex
-	tasks         []*tasksv1.Task
-	idempotencyMu sync.Mutex
-	responses     map[string]cachedResponse
-}
-
-type cachedResponse struct {
-	hash     [32]byte
-	response *tasksv1.CreateTaskResponse
+	mu    sync.Mutex
+	tasks []*tasksv1.Task
 }
 
 func detail(code codes.Code, message string, d protoadapt.MessageV1) error {
@@ -42,43 +33,6 @@ func detail(code codes.Code, message string, d protoadapt.MessageV1) error {
 		return status.Error(codes.Internal, "Internal error.")
 	}
 	return s.Err()
-}
-
-func (s *server) intercept(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-	if info.FullMethod != tasksv1.TaskService_CreateTask_FullMethodName {
-		return handler(ctx, req)
-	}
-	keys := metadata.ValueFromIncomingContext(ctx, "idempotency")
-	if len(keys) == 0 || keys[0] == "" {
-		return nil, status.Error(codes.InvalidArgument, "idempotency key required")
-	}
-	body, err := proto.MarshalOptions{Deterministic: true}.Marshal(req.(proto.Message))
-	if err != nil {
-		return nil, status.Error(codes.Internal, "Internal error.")
-	}
-	hash := sha256.Sum256(body)
-	s.idempotencyMu.Lock()
-	defer s.idempotencyMu.Unlock()
-	if cached, ok := s.responses[keys[0]]; ok {
-		if cached.hash != hash {
-			return nil, status.Error(codes.InvalidArgument, "Idempotency key reused with a different request.")
-		}
-		return proto.Clone(cached.response), nil
-	}
-	response, err := handler(ctx, req)
-	if err == nil {
-		if s.responses == nil {
-			s.responses = make(map[string]cachedResponse)
-		}
-		if len(s.responses) >= 10000 {
-			for key := range s.responses {
-				delete(s.responses, key)
-				break
-			}
-		}
-		s.responses[keys[0]] = cachedResponse{hash: hash, response: proto.Clone(response.(*tasksv1.CreateTaskResponse)).(*tasksv1.CreateTaskResponse)}
-	}
-	return response, err
 }
 
 func (s *server) CreateTask(_ context.Context, req *tasksv1.CreateTaskRequest) (*tasksv1.CreateTaskResponse, error) {
@@ -158,7 +112,7 @@ func main() {
 		log.Fatal(err)
 	}
 	s := &server{}
-	g := grpc.NewServer(grpc.UnaryInterceptor(s.intercept))
+	g := grpc.NewServer()
 	tasksv1.RegisterTaskServiceServer(g, s)
 	h := health.NewServer()
 	h.SetServingStatus("", healthv1.HealthCheckResponse_SERVING)
