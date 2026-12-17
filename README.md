@@ -58,4 +58,4 @@ See the [module README](https://github.com/Nyholm/frankenphp-grpc/blob/ba38e9fda
 
 `just load` runs ghz v0.121.0 for 20 seconds per read and write cell at 1, 4 and 8 PHP workers and 50 and 200 concurrency, with a Go control. It also checks recycling, poisoned workers, SIGTERM and saturation.
 
-On 2026-12-17 UTC, the run took 672 seconds and every grid call returned OK. PHP handled 95,093–190,218 reads and 8,666–29,254 writes per cell. Recycling saw 747 worker IDs; the poison check saw 81,746 reads OK and 102 masked Internal calls. The SIGTERM check completed 48 in-flight reads and stopped in 2.639 seconds.
+On 2026-12-17 UTC, the run took 672 seconds and every grid call returned OK. PHP handled 63,879–144,106 reads and 10,136–42,367 writes per cell. Recycling saw 795 worker IDs; the poison check saw 104,189 reads OK and 99 masked Internal calls. The SIGTERM check completed 50 in-flight reads and stopped in 2.403 seconds.
