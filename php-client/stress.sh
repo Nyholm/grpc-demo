@@ -12,7 +12,10 @@ for threads in ${THREADS:-1 4 8 16}; do
         cell_failed=0
         reason=
         if docker compose rm -fs php-client; then
-            for attempt in $(seq 1 30); do
+            attempt=0
+            container=
+            while [ "$attempt" -lt 30 ]; do
+                attempt=$((attempt + 1))
                 if ! container=$(docker compose ps -aq php-client); then
                     reason='could not check container removal'
                     break
