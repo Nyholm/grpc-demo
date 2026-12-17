@@ -75,6 +75,34 @@ connection_recovery() {
 }
 run_cell connection-recovery connection_recovery
 
+reset_services() {
+    timeout 45s docker compose run --rm --no-deps --entrypoint php php-client -r '
+        require "/app/vendor/autoload.php";
+        $client = new Demo\Tasks\V1\TaskServiceClient("php-server:50051", ["credentials" => Grpc\ChannelCredentials::createInsecure()]);
+        for ($i = 0; $i < 5; ++$i) {
+            [, $status] = $client->CreateTask(new Demo\Tasks\V1\CreateTaskRequest(["title" => "reset-check-$i"]), [], ["timeout" => 3000000])->wait();
+            if ($status->code !== 0) { exit(1); }
+        }
+    ' || return 1
+    docker logs --since "$started" "$container" 2>&1 | jq -Rse '
+        [split("\n")[] | fromjson? | select(.logger == "frankenphp") | .msg | fromjson? | select((.title // "") | test("^reset-check-[0-4]$"))] as $calls |
+        ($calls | length) == 5 and ([$calls[].title] | unique | length) == 5 and
+        all($calls[]; .calls == 1 and .worker_id != null and .service_id != null and .pdo_id != null) and
+        ([$calls[].worker_id] | unique | length) == 1 and
+        ([$calls[].service_id] | unique | length) == 1 and
+        ([$calls[].pdo_id] | unique | length) == 1
+    ' >/dev/null
+}
+reset_passed=0
+if reset_services >"$results/reset-services" 2>&1; then
+    reset_passed=1
+    printf 'reset-services PASS\n'
+else
+    printf 'reset-services FAIL\n'
+    tail -12 "$results/reset-services"
+    failed=1
+fi
+
 run_cell php-go run_http go-server ext
 run_cell php-php run_http php-server ext
 GRPC_EXT=0 timeout 1200s docker compose build php-client
@@ -89,7 +117,7 @@ $db->exec("SET lock_timeout = '\''200ms'\''");
 $lock = new PDO(getenv("DATABASE_DSN"));
 $lock->beginTransaction();
 $lock->exec("LOCK TABLE tasks IN ACCESS EXCLUSIVE MODE");
-$adapter = new GrpcAdapter($db);
+$adapter = new GrpcAdapter($db, new TaskService($db), new CallCounter());
 $restart = false;
 $request = ["method" => "/demo.tasks.v1.TaskService/CreateTask", "body" => (new Demo\Tasks\V1\CreateTaskRequest(["title" => "pdo-test"]))->serializeToString()];
 $result = $adapter->handle($request, $restart);
@@ -137,6 +165,14 @@ if grep -Fxq 'PASS slow call deadline' "$results/go-php" && grep -Fxq 'PASS slow
 else
     printf ' %-8s' FAIL
     failed=1
+fi
+printf ' %-8s %-8s %-8s %-8s\n' N/A N/A N/A N/A
+
+printf '%-38s %-8s' 'service reset and reuse' N/A
+if [ "$reset_passed" = 1 ]; then
+    printf ' %-8s' PASS
+else
+    printf ' %-8s' FAIL
 fi
 printf ' %-8s %-8s %-8s %-8s\n' N/A N/A N/A N/A
 

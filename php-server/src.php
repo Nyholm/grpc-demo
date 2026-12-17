@@ -20,6 +20,7 @@ use Google\Rpc\ErrorInfo;
 use Google\Rpc\PreconditionFailure;
 use Google\Rpc\PreconditionFailure\Violation;
 use Google\Rpc\Status;
+use Symfony\Contracts\Service\ResetInterface;
 
 final class GrpcException extends RuntimeException
 {
@@ -118,20 +119,29 @@ final class TaskService
     }
 }
 
+final class CallCounter implements ResetInterface
+{
+    public int $calls = 0;
+
+    public function reset(): void
+    {
+        $this->calls = 0;
+    }
+}
+
 final class GrpcAdapter
 {
-    private readonly TaskService $service;
     private readonly string $workerId;
 
-    public function __construct(private readonly PDO $db)
+    public function __construct(private readonly PDO $db, private readonly TaskService $service, private readonly CallCounter $counter)
     {
-        $this->service = new TaskService($db);
         $this->workerId = bin2hex(random_bytes(8));
     }
 
     public function handle(array $request, bool &$restart): array
     {
         $method = $request['method'];
+        ++$this->counter->calls;
         try {
             [$name, $input] = match ($method) {
                 '/demo.tasks.v1.TaskService/CreateTask' => ['CreateTask', new CreateTaskRequest()],
@@ -141,7 +151,7 @@ final class GrpcAdapter
                 default => throw new GrpcException('unknown method', 12),
             };
             $input->mergeFromString($request['body']);
-            error_log(json_encode(['worker_id' => $this->workerId, 'method' => $method, 'title' => $input instanceof CreateTaskRequest ? $input->getTitle() : null, 'id' => $input instanceof GetTaskRequest || $input instanceof CompleteTaskRequest ? $input->getId() : null], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+            error_log(json_encode(['worker_id' => $this->workerId, 'method' => $method, 'calls' => $this->counter->calls, 'service_id' => spl_object_id($this->service), 'pdo_id' => spl_object_id($this->db), 'title' => $input instanceof CreateTaskRequest ? $input->getTitle() : null, 'id' => $input instanceof GetTaskRequest || $input instanceof CompleteTaskRequest ? $input->getId() : null], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
             if ($name === 'CreateTask' || $name === 'CompleteTask') {
                 $this->db->beginTransaction();
             }

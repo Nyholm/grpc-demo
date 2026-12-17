@@ -41,6 +41,8 @@ Without the extension, 20 four-worker cold starts had no crashes. `GRPC_CLIENT=h
 
 `php-server/` builds the raw FrankenPHP gRPC fork, generates protobuf messages and dispatches calls directly. PHP 8.5 uses protobuf C extension 5.34.2. Postgres shares tasks across workers.
 
+Each PHP worker boots a Symfony kernel once and reuses its services and database connection. After each call the worker resets services tagged for reset. A masked error recycles the worker and boots a new kernel.
+
 `just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement and slow-call recovery, and runs 20 concurrent creates across four PHP workers. It resets the PHP server's tasks table at the start. `just load` resets it at the start and on exit, including failure.
 
 Gaps:
