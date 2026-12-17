@@ -14,7 +14,7 @@ COPY proto /src/proto
 RUN printf 'version: v2\nplugins:\n  - remote: buf.build/protocolbuffers/php:v29.3\n    out: gen\n' > /tmp/buf.gen.yaml && buf generate --template /tmp/buf.gen.yaml
 
 FROM dunglas/frankenphp:1.14.1-php8.5
-RUN install-php-extensions pdo_sqlite sockets zip bcmath protobuf-5.34.2
+RUN install-php-extensions pdo_pgsql sockets zip bcmath protobuf-5.34.2
 COPY --from=build /usr/local/bin/frankenphp-grpc /usr/local/bin/frankenphp
 COPY --from=composer:2.11.4 /usr/bin/composer /usr/bin/composer
 WORKDIR /app

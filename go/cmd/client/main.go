@@ -201,6 +201,20 @@ func checkParallel(c tasksv1.TaskServiceClient) bool {
 		fmt.Printf("FAIL parallel list missing %d created tasks\n", len(ids))
 		return false
 	}
+	completed := make(chan codes.Code, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_, err := c.CompleteTask(ctx, &tasksv1.CompleteTaskRequest{Id: after.GetTasks()[len(after.GetTasks())-1].GetId()})
+			completed <- status.Code(err)
+		}()
+	}
+	a, b := <-completed, <-completed
+	if !((a == codes.OK && b == codes.FailedPrecondition) || (b == codes.OK && a == codes.FailedPrecondition)) {
+		fmt.Println("FAIL parallel complete:", a, b)
+		return false
+	}
 	fmt.Printf("PASS parallel create and count (%d)\n", count)
 	return true
 }

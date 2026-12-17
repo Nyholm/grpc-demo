@@ -24,6 +24,8 @@ run_http() {
     timeout 120s sh php-client/smoke.sh
 }
 
+timeout 60s docker compose up -d --wait postgres
+timeout 30s docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U tasks -d tasks -c 'CREATE TABLE IF NOT EXISTS tasks (id BIGSERIAL PRIMARY KEY, body BYTEA NOT NULL); TRUNCATE tasks RESTART IDENTITY'
 GRPC_POISON=1 GRPC_SLOW=1 GRPC_WORKERS=1 timeout 60s docker compose up -d --no-deps --force-recreate go-server php-server
 run_cell go-go timeout 120s docker compose run --rm --no-deps --entrypoint client go-server
 run_cell go-php timeout 120s docker compose run --rm --no-deps -e GRPC_TARGET=php-server:50051 -e SKIP_HEALTH=1 --entrypoint client go-server -slow
@@ -63,23 +65,26 @@ run_cell http-php run_http php-server http
 run_cell pdo timeout 20s docker compose exec -T php-server php -r '
 require "/app/vendor/autoload.php";
 require "/app/src.php";
-$file = tempnam(sys_get_temp_dir(), "grpc-pdo-");
-register_shutdown_function(static fn () => unlink($file));
-$db = new PDO("sqlite:".$file);
+$db = new PDO(getenv("DATABASE_DSN"));
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-$db->exec("PRAGMA busy_timeout = 0");
-$db->exec("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, body BLOB NOT NULL)");
-$lock = new PDO("sqlite:".$file);
-$lock->exec("BEGIN IMMEDIATE");
+$db->exec("SET lock_timeout = '\''200ms'\''");
+$lock = new PDO(getenv("DATABASE_DSN"));
+$lock->beginTransaction();
+$lock->exec("LOCK TABLE tasks IN ACCESS EXCLUSIVE MODE");
 $adapter = new GrpcAdapter($db);
 $restart = false;
 $request = ["method" => "/demo.tasks.v1.TaskService/CreateTask", "body" => (new Demo\Tasks\V1\CreateTaskRequest(["title" => "pdo-test"]))->serializeToString()];
 $result = $adapter->handle($request, $restart);
 if ($restart || ($result["error"]["code"] ?? null) !== 14 || ($result["error"]["message"] ?? null) !== "Service temporarily unavailable.") { exit(1); }
-$lock->exec("ROLLBACK");
+$lock->rollBack();
 if (!isset($adapter->handle($request, $restart)["body"]) || $restart) { exit(1); }
+foreach (["missing", "0", "01", "9223372036854775807", "9223372036854775808", "10000000000000000000"] as $id) {
+    $request = ["method" => "/demo.tasks.v1.TaskService/GetTask", "body" => (new Demo\Tasks\V1\GetTaskRequest(["id" => $id]))->serializeToString()];
+    $result = $adapter->handle($request, $restart);
+    if ($restart || ($result["error"]["code"] ?? null) !== 5 || !isset($result["error"]["status_bin"])) { exit(1); }
+}
 '
-if ! grep -Fq 'database is locked' "$results/pdo"; then
+if ! grep -Fq 'canceling statement due to lock timeout' "$results/pdo"; then
     printf 'PDO locked positive control FAIL\n'
     failed=1
 fi

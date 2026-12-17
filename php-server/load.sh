@@ -6,7 +6,13 @@ mkdir -p "$results"
 start=$(date +%s)
 failed=
 stage=setup
-trap 'code=$?; if [ "$code" -ne 0 ]; then printf "Failed cells:%s\n" "${failed:- $stage}"; fi' EXIT
+cleanup=0
+trap 'code=$?; if [ "$cleanup" = 1 ]; then timeout 30s docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U tasks -d tasks -c "TRUNCATE tasks RESTART IDENTITY" || code=1; fi; if [ "$code" -ne 0 ]; then printf "Failed cells:%s\n" "${failed:- $stage}"; fi; exit "$code"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+timeout 60s docker compose up -d --wait postgres
+cleanup=1
+timeout 30s docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U tasks -d tasks -c 'CREATE TABLE IF NOT EXISTS tasks (id BIGSERIAL PRIMARY KEY, body BYTEA NOT NULL); TRUNCATE tasks RESTART IDENTITY'
 timeout 600s docker run --rm --user "$(id -u):$(id -g)" -e CGO_ENABLED=0 -e GOBIN=/out -e GOCACHE=/tmp/cache -e GOPATH=/tmp/go -v "$results:/out" -w /tmp golang:1.25.8-bookworm go install github.com/bojand/ghz/cmd/ghz@v0.121.0
 timeout 1200s docker compose --parallel 1 --progress quiet build go-server php-server
 
@@ -43,7 +49,7 @@ run_cell() {
     container=$(docker compose ps -aq "$service")
     if ! seed "$port"; then mark "$name-seed"; return; fi
     if [ "$service" = php-server ]; then
-        task=$(docker compose exec -T php-server php -r '$db=new PDO("sqlite:/data/tasks.sqlite"); echo $db->query("SELECT min(id) FROM tasks")->fetchColumn();')
+        task=$(docker compose exec -T postgres psql -U tasks -d tasks -tAc 'SELECT min(id) FROM tasks')
     else
         task=1
     fi
@@ -85,7 +91,7 @@ stage=recycling
 GRPC_WORKERS=4 GRPC_MAX_REQUESTS=100 GRPC_POISON=0 GRPC_SLOW=0 timeout 60s docker compose up -d --no-deps --force-recreate php-server
 container=$(docker compose ps -aq php-server)
 seed 50051
-task=$(docker compose exec -T php-server php -r '$db=new PDO("sqlite:/data/tasks.sqlite"); echo $db->query("SELECT min(id) FROM tasks")->fetchColumn();')
+task=$(docker compose exec -T postgres psql -U tasks -d tasks -tAc 'SELECT min(id) FROM tasks')
 ghz --call demo.tasks.v1.TaskService/GetTask -d "{\"id\":\"$task\"}" -z 20s --duration-stop=wait -t 5s -c 50 -O json 127.0.0.1:50051 >"$results/recycling.json"
 workers=$(docker logs "$container" 2>&1 | jq -Rr 'fromjson? | select(.logger == "frankenphp") | .msg | fromjson? | .worker_id // empty' | sort -u | wc -l)
 printf 'recycling workers=%s ' "$workers"; report "$results/recycling.json"

@@ -1,6 +1,6 @@
 # gRPC client demo
 
-An in-memory Go reference server, a PHP gRPC server, and a FrankenPHP HTTP client using the official PHP gRPC extension or Symfony HttpClient. This is a local demo without TLS. The Go server loses its tasks on restart.
+An in-memory Go reference server, a PHP gRPC server, and a FrankenPHP HTTP client using the official PHP gRPC extension or Symfony HttpClient. This is a local demo without TLS. The Go server loses its tasks on restart; Postgres keeps PHP server tasks in a volume.
 
 Requires Docker Compose, just, curl and jq.
 
@@ -39,9 +39,9 @@ Without the extension, 20 four-worker cold starts had no crashes. `GRPC_CLIENT=h
 
 ## PHP gRPC server
 
-`php-server/` builds the raw FrankenPHP gRPC fork, generates protobuf messages and dispatches calls directly. PHP 8.5 uses protobuf C extension 5.34.2. SQLite uses WAL and the `php-server-data` volume to share tasks across workers.
+`php-server/` builds the raw FrankenPHP gRPC fork, generates protobuf messages and dispatches calls directly. PHP 8.5 uses protobuf C extension 5.34.2. Postgres shares tasks across workers.
 
-`just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement and slow-call recovery, and runs 20 concurrent creates across four PHP workers. It keeps the SQLite volume.
+`just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks worker replacement and slow-call recovery, and runs 20 concurrent creates across four PHP workers. It resets the PHP server's tasks table at the start. `just load` resets it at the start and on exit, including failure.
 
 Gaps:
 
@@ -55,3 +55,5 @@ See the [module README](https://github.com/Nyholm/frankenphp-grpc/blob/ba38e9fda
 ## Server load and shutdown
 
 `just load` runs ghz v0.121.0 for 20 seconds per read and write cell at 1, 4 and 8 PHP workers and 50 and 200 concurrency, with a Go control. It also checks recycling, poisoned workers, SIGTERM and saturation.
+
+On 2026-12-17 UTC, the run took 672 seconds and every grid call returned OK. PHP handled 95,093–190,218 reads and 8,666–29,254 writes per cell. Recycling saw 747 worker IDs; the poison check saw 81,746 reads OK and 102 masked Internal calls. The SIGTERM check completed 48 in-flight reads and stopped in 2.639 seconds.

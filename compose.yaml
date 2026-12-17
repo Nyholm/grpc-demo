@@ -1,4 +1,17 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: tasks
+      POSTGRES_USER: tasks
+      POSTGRES_PASSWORD: tasks
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tasks -d tasks"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
   go-server:
     build:
       context: .
@@ -19,10 +32,12 @@ services:
       GRPC_MAX_REQUESTS: ${GRPC_MAX_REQUESTS:-0}
       GRPC_POISON: ${GRPC_POISON:-0}
       GRPC_SLOW: ${GRPC_SLOW:-0}
+      DATABASE_DSN: pgsql:host=postgres;dbname=tasks;user=tasks;password=tasks
     ports:
       - "127.0.0.1:50051:50051"
-    volumes:
-      - php-server-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
   php-client:
     build:
       context: .
@@ -41,4 +56,4 @@ services:
         condition: service_healthy
 
 volumes:
-  php-server-data:
+  postgres-data:

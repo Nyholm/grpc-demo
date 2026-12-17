@@ -44,8 +44,7 @@ final class TaskService
         if ($in->getTitle() === '') {
             throw new GRPCException('title must not be empty', 3, [new BadRequest(['field_violations' => [new FieldViolation(['field' => 'title', 'description' => 'required'])]])]);
         }
-        $this->db->exec("INSERT INTO tasks(body) VALUES (x'')");
-        $id = $this->db->lastInsertId();
+        $id = $this->db->query("INSERT INTO tasks(body) VALUES ('\\x') RETURNING id")->fetchColumn();
         $task = new Task(['id' => $id, 'title' => $in->getTitle(), 'status' => TaskStatus::TASK_STATUS_OPEN, 'created_at' => new Timestamp(['seconds' => time()]), 'payload' => $in->getPayload(), 'tags' => $in->getTags()]);
         $this->save($task);
         return new CreateTaskResponse(['task' => $task]);
@@ -73,7 +72,7 @@ final class TaskService
         $tasks = [];
         foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $body) {
             $task = new Task();
-            $task->mergeFromString($body);
+            $task->mergeFromString(stream_get_contents($body));
             $tasks[] = $task;
         }
         $end = $start + count($tasks);
@@ -82,7 +81,7 @@ final class TaskService
 
     public function CompleteTask(CompleteTaskRequest $in): CompleteTaskResponse
     {
-        $task = $this->get($in->getId());
+        $task = $this->get($in->getId(), true);
         if ($task->getStatus() === TaskStatus::TASK_STATUS_COMPLETED) {
             throw new GRPCException('task already completed', 9, [new PreconditionFailure(['violations' => [new Violation(['type' => 'TASK_COMPLETED', 'subject' => $in->getId(), 'description' => 'task already completed'])]])]);
         }
@@ -91,23 +90,29 @@ final class TaskService
         return new CompleteTaskResponse(['task' => $task]);
     }
 
-    private function get(string $id): Task
+    private function get(string $id, bool $lock = false): Task
     {
-        $stmt = $this->db->prepare('SELECT body FROM tasks WHERE id = ?');
+        if (!preg_match('/^[1-9][0-9]*$/D', $id) || strlen($id) > 19 || (strlen($id) === 19 && strcmp($id, '9223372036854775807') > 0)) {
+            throw new GRPCException('task not found', 5, [new ErrorInfo(['reason' => 'TASK_NOT_FOUND', 'domain' => 'demo.tasks.v1'])]);
+        }
+        $stmt = $this->db->prepare('SELECT body FROM tasks WHERE id = ?'.($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$id]);
         $body = $stmt->fetchColumn();
-        if (!preg_match('/^[1-9][0-9]*$/D', $id) || $body === false) {
+        if ($body === false) {
             throw new GRPCException('task not found', 5, [new ErrorInfo(['reason' => 'TASK_NOT_FOUND', 'domain' => 'demo.tasks.v1'])]);
         }
         $task = new Task();
-        $task->mergeFromString($body);
+        $task->mergeFromString(stream_get_contents($body));
         return $task;
     }
 
     private function save(Task $task): void
     {
         $stmt = $this->db->prepare('UPDATE tasks SET body = :body WHERE id = :id');
-        $stmt->bindValue(':body', $task->serializeToString(), PDO::PARAM_LOB);
+        $body = fopen('php://memory', 'r+');
+        fwrite($body, $task->serializeToString());
+        rewind($body);
+        $stmt->bindValue(':body', $body, PDO::PARAM_LOB);
         $stmt->bindValue(':id', $task->getId());
         $stmt->execute();
     }
@@ -138,11 +143,11 @@ final class GrpcAdapter
             $input->mergeFromString($request['body']);
             error_log(json_encode(['worker_id' => $this->workerId, 'method' => $method, 'title' => $input instanceof CreateTaskRequest ? $input->getTitle() : null, 'id' => $input instanceof GetTaskRequest || $input instanceof CompleteTaskRequest ? $input->getId() : null], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
             if ($name === 'CreateTask' || $name === 'CompleteTask') {
-                $this->db->exec('BEGIN IMMEDIATE');
+                $this->db->beginTransaction();
             }
             $response = $this->service->$name($input);
             if ($name === 'CreateTask' || $name === 'CompleteTask') {
-                $this->db->exec('COMMIT');
+                $this->db->commit();
             }
             return ['body' => $response->serializeToString()];
         } catch (Throwable $e) {

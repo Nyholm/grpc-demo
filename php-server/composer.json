@@ -4,7 +4,7 @@
     "require": {
         "php": "^8.5",
         "ext-pdo": "*",
-        "ext-pdo_sqlite": "*",
+        "ext-pdo_pgsql": "*",
         "ext-protobuf": "^5.34",
         "google/common-protos": "^4.6",
         "google/protobuf": "^5.34"

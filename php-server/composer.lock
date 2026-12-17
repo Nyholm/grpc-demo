@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ca481d5989eb9d75b42e53e7a8506a1f",
+    "content-hash": "098a986810d8e27499dae07878c6fb51",
     "packages": [
         {
             "name": "google/common-protos",
@@ -121,7 +121,7 @@
     "platform": {
         "php": "^8.5",
         "ext-pdo": "*",
-        "ext-pdo_sqlite": "*",
+        "ext-pdo_pgsql": "*",
         "ext-protobuf": "^5.34"
     },
     "platform-dev": {},
