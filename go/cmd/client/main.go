@@ -118,9 +118,10 @@ func main() {
 	check("already completed and PreconditionFailure", status.Code(err) == codes.FailedPrecondition && preconditionOK)
 	if os.Getenv("SKIP_HEALTH") == "1" {
 		ctx, cancel = newContext()
-		_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "__poison__"})
+		var headers, trailers metadata.MD
+		_, err = c.CreateTask(ctx, &tasksv1.CreateTaskRequest{Title: "__poison__"}, grpc.Header(&headers), grpc.Trailer(&trailers))
 		cancel()
-		check("unexpected error is masked", status.Code(err) == codes.Internal && status.Convert(err).Message() == "Internal error.")
+		check("unexpected error is masked", status.Code(err) == codes.Internal && status.Convert(err).Message() == "Internal error." && reflect.DeepEqual(headers.Get("x-served-by"), []string{*server}) && reflect.DeepEqual(trailers.Get("x-demo-trailer"), []string{"done"}))
 		ctx, cancel = newContext()
 		_, err = c.GetTask(ctx, &tasksv1.GetTaskRequest{Id: id})
 		cancel()

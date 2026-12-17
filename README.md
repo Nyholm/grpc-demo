@@ -46,6 +46,7 @@ Each PHP worker boots a Symfony kernel once and reuses its services and database
 `just matrix` recreates both servers and the HTTP client, checks both clients against both servers, checks service reset and reuse, worker replacement and slow-call recovery, and runs 20 concurrent creates across four PHP workers. It resets the PHP server's tasks table at the start. `just load` resets it at the start and on exit, including failure.
 
 Response headers and trailers are supported: the demo sets `x-served-by` and `x-demo-trailer` on success and error replies.
+The module produces the `grpc-status-details-bin` trailer from `error.status_bin` for the BadRequest, ErrorInfo and PreconditionFailure assertions.
 
 Gaps:
 
