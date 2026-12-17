@@ -48,7 +48,7 @@ Each PHP worker boots a Symfony kernel once and reuses its services and database
 Gaps:
 
 - The module has no health service or reflection in raw mode.
-- The module does not support response headers or trailers set by service code, deliberately skipped after a 2026-12-17 count of all 50 Eneba PHP gRPC server repos on `origin/HEAD` found no `ResponseHeaders` or `ResponseTrailers` use. The only response metadata read was `grpc-status-details-bin`, already produced from `error.status_bin` and checked with `google.rpc.BadRequest` details in the module's `testdata/raw/check.sh`, so add support when a service needs a custom header or trailer.
+- The module does not support response headers or trailers set by service code. The `grpc-status-details-bin` trailer is still produced from `error.status_bin`, which `testdata/raw/check.sh` checks in the module with `google.rpc.BadRequest` details. Add support when a service needs a custom header or trailer.
 - gRPC `UNAVAILABLE` exceptions are masked and recycle the worker because intentional and unexpected cases are not distinguished.
 - go.mod still marks errdetails as indirect; run go mod tidy in a follow-up.
 
