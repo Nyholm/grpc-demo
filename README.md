@@ -1,6 +1,6 @@
 # gRPC client demo
 
-An in-memory Go reference server, a PHP gRPC server, and a FrankenPHP HTTP client using the official PHP gRPC extension. This is a local demo without TLS. The Go server loses its tasks on restart.
+An in-memory Go reference server, a PHP gRPC server, and a FrankenPHP HTTP client using the official PHP gRPC extension or Symfony HttpClient. This is a local demo without TLS. The Go server loses its tasks on restart.
 
 Requires Docker Compose, just, curl and jq.
 
