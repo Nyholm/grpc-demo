@@ -1,0 +1,60 @@
+version: 1
+modules: []
+rulesets:
+  - path: github.com/greatliontech/buf-rules
+    version: v0.3.0
+    digest: h1:qXVOcQPx00vbp4Yc8quriscehMuMEhPiWBZlDk1xBSs=
+    modfile: sha256:ff20f5c77037fa1c0cff3552e0c27c44fc1058ba0114f4d5caca0a75a3c5ead7
+    provenance:
+      type: git-signed-tag
+      objectFormat: sha1
+      object: dc1b70c4a5195b70fa56bd3ad29f2690fc5b7a9c
+      repo: https://github.com/greatliontech/buf-rules
+      identity:
+        issuer: https://token.actions.githubusercontent.com
+        san: https://github.com/greatliontech/buf-rules/.github/workflows/create-release.yaml@refs/heads/main
+  - path: github.com/greatliontech/pb-rules
+    version: v0.1.1
+    digest: h1:yQ42+zDdYh3smnt+Vw2EZjjPlwszitL1u+wp5M+owU4=
+    modfile: sha256:7c377213999abcf654df093298951551f62a9a77e7abcc79f298e2cfe0890258
+    provenance:
+      type: git-signed-tag
+      objectFormat: sha1
+      object: "42242068ff11626a6cd3cbc36862394c348d6342"
+      repo: https://github.com/greatliontech/pb-rules
+      identity:
+        issuer: https://token.actions.githubusercontent.com
+        san: https://github.com/greatliontech/pb-rules/.github/workflows/create-release.yaml@refs/heads/main
+plugins:
+  - ref: ghcr.io/greatliontech/pb-plugins/grpc/go:v1.6.2
+    scheme: oci
+    digest: sha256:d030cc765e316fcb76ec28478899af2e17836e69a222bf5749fa6be671943878
+    provenance:
+      type: image-signature
+      identity:
+        issuer: https://token.actions.githubusercontent.com
+        san: https://github.com/greatliontech/pb-plugins/.github/workflows/publish.yaml@refs/heads/main
+  - ref: ghcr.io/greatliontech/pb-plugins/grpc/php:v1.84.0
+    scheme: oci
+    digest: sha256:cb4f616d9e5914402d8aaa3e0479a9f5e9754332b821ebed453e5d8a507e7f0d
+    provenance:
+      type: image-signature
+      identity:
+        issuer: https://token.actions.githubusercontent.com
+        san: https://github.com/greatliontech/pb-plugins/.github/workflows/publish.yaml@refs/heads/main
+  - ref: ghcr.io/greatliontech/pb-plugins/protocolbuffers/go:v1.36.12
+    scheme: oci
+    digest: sha256:e3ac02a9b353b844cac6791804fbd41bd1f9ea100f2bfd87e97b5ea7b8900efb
+    provenance:
+      type: image-signature
+      identity:
+        issuer: https://token.actions.githubusercontent.com
+        san: https://github.com/greatliontech/pb-plugins/.github/workflows/publish.yaml@refs/heads/main
+  - ref: ghcr.io/greatliontech/pb-plugins/protocolbuffers/php:v36.2
+    scheme: oci
+    digest: sha256:fc5f84001c94b502575b39625abb3f74fb6d82b6565daa92519eda5a29c9ab56
+    provenance:
+      type: image-signature
+      identity:
+        issuer: https://token.actions.githubusercontent.com
+        san: https://github.com/greatliontech/pb-plugins/.github/workflows/publish.yaml@refs/heads/main

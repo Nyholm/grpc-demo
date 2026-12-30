@@ -2,7 +2,7 @@
 
 An in-memory Go reference server, a PHP gRPC server, and a FrankenPHP HTTP client using the official PHP gRPC extension or Symfony HttpClient. This is a local demo without TLS. The Go server loses its tasks on restart; Postgres keeps PHP server tasks in a volume.
 
-Requires Docker Compose, just, curl and jq.
+Requires Docker Compose, just, curl and jq. Run `just generate` after editing `proto/`; it needs `pb` v0.4.0 and updates the committed generated code. `just check` verifies the committed code is current.
 
 ```sh
 just install
@@ -39,7 +39,7 @@ Without the extension, 20 four-worker cold starts had no crashes. `GRPC_CLIENT=h
 
 ## PHP gRPC server
 
-`php-server/` builds the raw FrankenPHP gRPC fork, generates protobuf messages and dispatches calls directly. PHP 8.5 uses protobuf C extension 5.34.2. Postgres shares tasks across workers.
+`php-server/` builds the raw FrankenPHP gRPC fork, uses the generated protobuf messages and dispatches calls directly. PHP 8.5 uses protobuf C extension 5.34.2. Postgres shares tasks across workers.
 
 Each PHP worker boots a Symfony kernel once and reuses its services and database connection. After each call the worker resets services tagged for reset. A masked error recycles the worker and boots a new kernel.
 

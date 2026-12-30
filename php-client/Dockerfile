@@ -1,11 +1,5 @@
-FROM bufbuild/buf:1.76.0 AS generate
-WORKDIR /src
-COPY buf.yaml /src/buf.yaml
-COPY proto /src/proto
-RUN printf 'version: v2\nplugins:\n  - remote: buf.build/protocolbuffers/php:v29.3\n    out: gen\n  - remote: buf.build/grpc/php:v1.69.0\n    out: gen\n' > /tmp/buf.gen.yaml && buf generate --template /tmp/buf.gen.yaml
-
 FROM dunglas/frankenphp:1.14.1-php8.5
-COPY --from=generate /src/gen /app/gen
+COPY php-client/gen /app/gen
 ARG GRPC_PATCHED=0
 ARG GRPC_EXT=1
 COPY php-client/patches /tmp/grpc-patches

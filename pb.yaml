@@ -1,0 +1,33 @@
+module: github.com/Nyholm/grpc-demo
+root: proto
+rulesets:
+  buf: github.com/greatliontech/buf-rules@v0.3.0
+lint:
+  enable:
+    - buf:STANDARD
+breaking:
+  enable:
+    - buf:FILE
+generate:
+  jobs:
+    go:
+      clean: true
+      plugins:
+        - ref: ghcr.io/greatliontech/pb-plugins/protocolbuffers/go:v1.36.12
+          out: go/gen
+          opt: paths=source_relative
+        - ref: ghcr.io/greatliontech/pb-plugins/grpc/go:v1.6.2
+          out: go/gen
+          opt: paths=source_relative
+    php-client:
+      clean: true
+      plugins:
+        - ref: ghcr.io/greatliontech/pb-plugins/protocolbuffers/php:v36.2
+          out: php-client/gen
+        - ref: ghcr.io/greatliontech/pb-plugins/grpc/php:v1.84.0
+          out: php-client/gen
+    php-server:
+      clean: true
+      plugins:
+        - ref: ghcr.io/greatliontech/pb-plugins/protocolbuffers/php:v36.2
+          out: php-server/gen
