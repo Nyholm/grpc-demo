@@ -16,8 +16,14 @@ update:
     docker compose build --pull php-client
     docker compose build --pull php-server
 
+generate:
+    pb generate --all-jobs --locked
+
+check:
+    pb generate --all-jobs --locked --check
+
 lint:
-    docker run --rm -v "{{justfile_directory()}}:/workspace" -w /workspace bufbuild/buf:1.76.0 lint
+    docker run --rm -v "{{justfile_directory()}}:/workspace:ro" -w /workspace ghcr.io/greatliontech/pb:v0.4.0 lint --locked
 
 smoke:
     docker compose run --rm --entrypoint client go-server
